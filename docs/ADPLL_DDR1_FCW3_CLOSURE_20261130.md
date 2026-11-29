@@ -169,6 +169,38 @@ c1/m3/f18 从未被稳定占据）。
   pll_macro_transient/fcw3 target）；**验收判据必须用持久性（首锁后 ≥95% 占空比
   over ≥20000 REF），不是首次锁定时间。**
 
+## 5.5 缺陷簇的 RTL 级定位（移交规格，行号对 `f3ca922`）
+
+持久性死锁不是单一 bug，是**四个独立缺陷的互锁**。逐一定位与最小验证建议：
+
+1. **`freq_lock.v:453,475`——FLL 调步被 `!LOCK` 门控**（`(!LOCK && cnt_less)`/
+   `(!LOCK && cnt_more)`）。LOCK = PHASE_LOCK & FREQ_OK（`pll_logic.v:297`）。
+   后果链：注入 pull-out → 相位误差跳变 → PHASE_LOCK 掉 → **FLL 恰在频率最需要
+   校正时被冻结**；rail 卡死时 cnt_err 不累计、ERR 永不触发（§2）。
+   最小验证：删除 `!LOCK &&` 门控（fix-D），重跑 tt-fixtrack-long——若三重互锁
+   死锁被打破则机制解剖得证。**这是全修复链中验证成本最低、证伪力最强的一步。**
+2. **`lock_detector.v:88-106`——PHASE_LOCK 的 activity/balance 判据**：16 个有效
+   样本窗内必须同时出现 P/N 两符号。注入锁定态下环相位被钉死在注入相位，
+   BBPD 输出单符号流 → **完美注入锁定反而永不满足相位判据**；注入丢失 slew
+   期同样是单向流。判据测量的是"自由 bang-bang 极限环"，而 FCW=3 的物理
+   稳态是"注入锁定 + 慢三角振荡"——**判据与物理稳态不匹配是架构级的，不是
+   参数级的**。候选重设计：相位判据改为"fine 码有界 + 频率精确 + BBPD 非 stuck"
+   复合，或显式接受注入锁定相位。
+3. **`pll_logic.v` 状态机**：state 010 等 PHASE_LOCK 无超时逃逸（3'b010 分支），
+   gear_track 在 011 才切换。`FREQ_LOCKED && !FREQ_OK` 分支（L501-506）是仅有的
+   频率再捕获路径，但它依赖 FLL 调步——被缺陷 1 冻结。
+4. **`freq_lock.v:446-448`——cnt_done 窗沿骑跨**：leaky-decrement 实现（in-window
+   +1 / out-window −1）在边界处形成随机游走，FREQ_LOCKED 的 LOCK_LIMIT=64 判据
+   在骑跨态永不满足。注意 LOCKED 一旦断言是 sticky 的，此缺陷不直接致命——
+   但它使任何需要 FREQ_LOCKED 重断言的恢复路径失效，应与滞回（in/out 双计数
+   或迟滞窗）一并改。
+
+**修复架构含义**：A/C/F 不是三个独立补丁，而是"采集-保持-再捕获"状态语义的
+一次重设计：(i) 采集期：FLL 自由走步（去 LOCK-gating）+ 相位环增益调度；
+(ii) 保持期：相位判据接受注入锁定态；(iii) 再捕获：锁丢失后有明确、有超时、
+有退避的恢复路径而非无超时等待。上游修复后验收判据：**首锁后 ≥95% LOCKED
+占空比 over ≥20000 REF，authority ×0.67/×1.0/×1.3 三角矩阵**（硅实测区间）。
+
 ## 6. 残留 gap（更新）
 
 - **L4 CLOSED**（§1–2）。
