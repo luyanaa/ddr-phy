@@ -54,7 +54,7 @@ VIA_COST = 10
 # layer indices in the routing stack
 LAYERS = ["Metal2", "Metal3", "Metal4"]
 GDS_LAYER = {"Metal1": 34, "Metal2": 36, "Metal3": 42, "Metal4": 46,
-             "Metal5": 50, "Via1": 35, "Via2": 38, "Via3": 40, "Via4": 41}
+             "Metal5": 81, "Via1": 35, "Via2": 38, "Via3": 40, "Via4": 41}
 NL = len(LAYERS)
 
 DIE_N = int(round(cg.DIE / GRID))     # 7200 cells per side

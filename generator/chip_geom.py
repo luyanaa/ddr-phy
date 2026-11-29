@@ -2,6 +2,20 @@
 # SPDX-License-Identifier: Apache-2.0
 """Single source of truth for the GF180 SDRAM chip-top geometry.
 
+AUTHORITATIVE GDS LAYER STACK (gf180mcuD 5LM, from the LVS deck
+libs.tech/klayout/tech/lvs/rule_decks/layers_definitions.lvs — do NOT
+"correct" these, they were cross-verified against the router output and
+the 2026-11-29 antenna experiments):
+
+    Metal1=34  Via1=35  Metal2=36  pad=37  Via2=38  Metal3=42
+    Via3=40    Metal4=46  Via4=41  Metal5=81  (MetalTop=53, 6LM only)
+
+Counter-intuitive facts that have already caused one bad-injection
+incident: pad=37 sits between Metal2 and Via2 in NUMBER ONLY — it is the
+bond-pad opening layer and must never carry routing; in the router's
+pickle, shapes on 38/40 are VIA pads, the real Metal3/Metal4 wires are
+42/46; Metal5 is 81, not 50.
+
 Everything the deterministic router, the base-GDS assembly, the power
 overlay, and the verification scripts need to agree on lives here.
 
