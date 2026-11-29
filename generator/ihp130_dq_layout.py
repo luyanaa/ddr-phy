@@ -35,8 +35,21 @@ DRIVE_ROWS = {"XDRVH", "XESDHI"}
 RX_LOCAL = {"RX_LEVEL", "SENSE", "MIRROR", "DEC_B"}
 WIDE_RISER = 1260
 VIA_PITCH = 430
-METAL = {1: 8, 2: 10, 3: 30, 4: 50, 5: 67}
-VIA = {1: 19, 2: 29, 3: 49, 4: 66}
+METAL = {1: 8, 2: 10, 3: 30, 4: 50, 5: 67, 6: 126, 7: 134}
+VIA = {1: 19, 2: 29, 3: 49, 4: 66, 5: 125, 6: 133}
+# Output-current nets in the driver row collect through a TopMetal1 overlay:
+# M4 channel + via4 array + M5 pad + TopVia1 array + TM1 strap. TM1 is
+# 18 mOhm/sq against 88 mOhm/sq on M1-M5, and TopVia1 carries far less
+# resistance per square than the thin-metal vias.
+TM1_NETS = {"DRIVER", "PAD"}
+TM1_WIDTH = 2200
+TV1_PITCH = 840
+# Vertical trunks overlay in TopMetal2: orthogonal to the horizontal TM1
+# channel straps, so crossings never short. M5 reaches TM2 through stacked
+# TV1 + TM1 transition pad + TV2 stitches.
+TM2_NETS = {"PAD", "VDDIO", "VSSIO"}
+TM2_WIDTH = 2400
+TV2_PITCH = 1960
 TERMINALS = {
     **{f"sg13_{oxide}_{pol}mos": ("D", "G", "S", "B")
        for oxide in ("hv", "lv") for pol in ("n", "p")},
@@ -228,6 +241,26 @@ class Drawing:
             for r in range(rows):
                 self.cut(metal, x + (2*c - columns + 1) * VIA_PITCH // 2,
                          y + (2*r - rows + 1) * VIA_PITCH // 2)
+
+    def tv1_array(self, x, y, columns, rows):
+        """TopVia1 is a fixed 420 nm square at 840 nm minimum pitch, and the
+        surrounding TopMetal1 must enclose it by 420 nm on every side."""
+        r = 210
+        for c in range(columns):
+            for rr in range(rows):
+                cx = x + (2*c - columns + 1) * TV1_PITCH // 2
+                cy = y + (2*rr - rows + 1) * TV1_PITCH // 2
+                self.box(VIA[5], cx - r, cy - r, cx + r, cy + r)
+
+    def tv2_array(self, x, y, columns, rows):
+        """TopVia2 is a fixed 900 nm square at 1960 nm minimum pitch, with
+        500 nm enclosure in both TopMetal layers."""
+        r = 450
+        for c in range(columns):
+            for rr in range(rows):
+                cx = x + (2*c - columns + 1) * TV2_PITCH // 2
+                cy = y + (2*rr - rows + 1) * TV2_PITCH // 2
+                self.box(VIA[6], cx - r, cy - r, cx + r, cy + r)
 
     def probe(self, net, metal, x, y):
         if net in self.rc_labels:
@@ -438,6 +471,26 @@ def allocate_trunks(pad_rows):
     spacing = 400
     priority = {"PAD": 4, "PG": 3, "NG": 3, "DEC_B": 3,
                 "P_B": 2, "N_B": 2, "P1": 2, "EN": 2}
+    def eff_width(net):
+        # TM2 trunk overlays need the TopMetal2 width plus its 2 um spacing,
+        # which dominates the thin-metal trunk widths.
+        return max(wide(net), TM2_WIDTH if net in TM2_NETS else 0)
+
+    def eff_space(a, b):
+        return 2000 if a in TM2_NETS and b in TM2_NETS else spacing
+
+    # Taps on output nets rise from every row-5 riser into the TM1 straps as
+    # 1680 nm wide vertical M5 straps. Trunks crossing the driver rows must
+    # keep half-trunk + half-tap + 440 nm clearance from each tap centre;
+    # shifting the trunk is free, shifting the tap breaks its via4 landing.
+    tap_xs = sorted(x for row, pins in enumerate(pad_rows) if row == 5
+                    for net2, pts in pins.items() if net2 in TM1_NETS
+                    for x, _, _ in pts)
+
+    def tap_clear(net, x):
+        need = wide(net) // 2 + 840 + 460
+        return all(abs(x - tx) >= need for tx in tap_xs)
+
     for net, rows in sorted(tracks.items(),
                             key=lambda kv: (-priority.get(kv[0], 0), -wide(kv[0]),
                                             -len(kv[1]), kv[0])):
@@ -448,7 +501,8 @@ def allocate_trunks(pad_rows):
         for step in range(0, 2000):
             dx = ((step + 1) // 2) * 100 * (1 if step % 2 else -1)
             x = x0 + dx
-            if all(abs(x - old_x) >= (wide(net) + wide(old)) // 2 + spacing for old, old_x in used):
+            if all(abs(x - old_x) >= (eff_width(net) + eff_width(old)) // 2 + eff_space(net, old)
+                   for old, old_x in used) and (net in TM1_NETS or tap_clear(net, x)):
                 result[net] = x
                 break
         else:
@@ -490,9 +544,13 @@ def build(out, pdk):
         pin_rows.append(landings)
         channel_y.append(row_top + 1440)
         base_y = row_top + 3800 + sum(channel_width(n, drive_row) + 440 for n in landings)
+        if drive_row:
+            base_y += sum(TM1_WIDTH + 1680 for n in landings if n in TM1_NETS)
 
     trunks = allocate_trunks(pin_rows)
     trunk_ys = defaultdict(list)
+    tm1_channels = defaultdict(list)
+    tm1_tap_xs = defaultdict(list)
     for i, landings in enumerate(pin_rows):
         y0 = channel_y[i]
         # Keep the receiver's high-impedance nets just above their pickups
@@ -524,6 +582,52 @@ def build(out, pdk):
             if net == "RX_LEVEL" and "RX_LEVEL" not in drawing.rc_labels:
                 drawing.probe("RX_LEVEL", 4, xs[0], y)
             y0 += width + 440
+            if drive_rows[i] and net in TM1_NETS:
+                # Low-resistance TopMetal1 overlay for the output current
+                # path: parallel via4/TopVia1 stacks tap every riser up from
+                # the M4 channel into a wide TM1 strap. The thin-metal path
+                # stays in place as a redundant mesh leg.
+                tm1_y = y0 + TM1_WIDTH // 2
+                xlo, xhi = min(xs), max(xs)
+                # Merge taps whose vertical M5 straps would sit closer than
+                # the 440 nm Metal5 spacing: overlapping or adjacent straps
+                # are unioned into a single wider strap with one via array.
+                # Taps too close to a FOREIGN trunk are nudged sideways on
+                # their own side of the trunk (never across its centre, which
+                # would reorder taps and merge them into trunk-spanning
+                # shorts).
+                half = 840
+                merged = []
+                for x, ypin, rise_width in sorted(points):
+                    if merged and x - merged[-1][1] < half * 2 + 440:
+                        merged[-1][1] = x
+                    else:
+                        merged.append([x, x])
+                for x, ypin, rise_width in points:
+                    drawing.cut_array(4, x, y, 3, 2)
+                for xa, xb in merged:
+                    xc = (xa + xb) // 2
+                    xr = half + (xb - xa) // 2
+                    yb = min(y, tm1_y) - 730
+                    yt = max(y, tm1_y) + 730
+                    drawing.box(METAL[5], xc - xr, yb, xc + xr, yt)
+                    ncol = max(1, min(4, (xr * 2 - 840) // TV1_PITCH + 1))
+                    drawing.tv1_array(xc, tm1_y, ncol, 2)
+                    drawing.box(METAL[6], xc - max(TM1_WIDTH // 2, xr), tm1_y - TM1_WIDTH // 2,
+                                xc + max(TM1_WIDTH // 2, xr), tm1_y + TM1_WIDTH // 2)
+                drawing.box(METAL[6], xlo - TM1_WIDTH // 2, tm1_y - TM1_WIDTH // 2,
+                            xhi + TM1_WIDTH // 2, tm1_y + TM1_WIDTH // 2)
+                if net in trunks:
+                    xt = trunks[net]
+                    drawing.box(METAL[6], xt - TM1_WIDTH // 2, tm1_y - TM1_WIDTH // 2,
+                                xt + TM1_WIDTH // 2, tm1_y + TM1_WIDTH // 2)
+                    if not (xlo - TM1_WIDTH // 2 <= xt <= xhi + TM1_WIDTH // 2):
+                        xlo2, xhi2 = min(xlo, xt), max(xhi, xt)
+                        drawing.box(METAL[6], xlo2 - TM1_WIDTH // 2, tm1_y - TM1_WIDTH // 2,
+                                    xhi2 + TM1_WIDTH // 2, tm1_y + TM1_WIDTH // 2)
+                tm1_channels.setdefault(net, []).append(tm1_y)
+                tm1_tap_xs.setdefault(net, []).extend(x for x, _, _ in points)
+                y0 += TM1_WIDTH + 1680
 
     yb, yt = -3300, base_y + 900
     for net, x in trunks.items():
@@ -542,6 +646,53 @@ def build(out, pdk):
             drawing.wire(5, x, split, x, max(ends), 1200)
         else:
             drawing.wire(5, x, min(ends), x, max(ends), wide(net))
+        if net in TM2_NETS:
+            # Vertical TopMetal2 strap stitched onto the M5 trunk every few
+            # microns through a TV1 + TM1 pad + TV2 transition stack. The M5
+            # trunk alone is tens of ohms end to end on the 20 mA path; TM2
+            # is 11 mOhm/sq against 88 mOhm/sq for M5.
+            heavy_bottom = (split if net == "PAD" and "PAD" in trunk_ys else min(ends))
+            ylo, yhi = heavy_bottom, max(ends)
+            hw2 = TM2_WIDTH // 2
+            if yhi - ylo > 6000:
+                drawing.box(METAL[7], x - hw2, ylo - hw2, x + hw2, yhi + hw2)
+                # Per-stitch TM1 transition islands: single TV1 (M5->TM1)
+                # plus single TV2 (TM1->TM2). A continuous TM1 strap cannot
+                # cross foreign horizontal TM1 channel straps, and paired
+                # TV1s force pads so tall their vertical gaps violate the
+                # 1640 nm TM1 spacing. Islands are 2400 x 2100 at 4200 pitch.
+                # TM1.b is a notch rule applying even to same-net shapes: a
+                # transition island can never sit within 2.74 um of ANY strap
+                # band edge (its own net's included, since islands do not
+                # merge with the strap). Stitch windows must clear every
+                # recorded channel strap for every net.
+                all_straps = [sy for sys_ in tm1_channels.values() for sy in sys_]
+                own_straps = tm1_channels.get(net, [])
+                step = 4200
+                ph = 1050  # half-height: encloses the single TV1 by exactly 420 nm
+                margin = ph + TM1_WIDTH // 2 + 1740
+                stitch_ys = []
+                for yy in range(grid(ylo + 2400), int(yhi - 1900), step):
+                    # Islands near a FOREIGN strap still violate the notch
+                    # rule; islands overlapping the trunk's OWN strap merge
+                    # into it, so snap those stitches onto the strap centre.
+                    snap = next((sy for sy in own_straps if abs(yy - sy) < margin), None)
+                    if snap is not None:
+                        stitch_ys.append(snap)
+                        continue
+                    if any(abs(yy - sy) < margin for sy in all_straps):
+                        continue
+                    stitch_ys.append(yy)
+                tap_xs = tm1_tap_xs.get(net, [])
+                for yy in sorted(set(stitch_ys)):
+                    # TV1 only where no channel tap array already lands on
+                    # this trunk x: overlapping TopVia1 squares from the two
+                    # arrays violate the 420 nm minimum spacing.
+                    has_tap = any(abs(x - tx) < 1350 for tx in tap_xs)
+                    if not has_tap:
+                        drawing.tv1_array(x, yy, 1, 1)
+                    drawing.box(METAL[6], x - hw2, yy - ph, x + hw2, yy + ph)
+                    drawing.tv2_array(x, yy, 1, 1)
     box = top.bbox()
     drawing.guard(grid(box.left - 3900), yb, grid(box.right + 3900), yt, trunks["VSSIO"])
     box = top.bbox()

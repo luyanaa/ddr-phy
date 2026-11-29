@@ -37,21 +37,21 @@ XPB YB Y  VDDIO VDDIO sg13_hv_pmos w=5u l=0.50u ng=2
 .subckt ihp130_sstl2_dq OUT OE IN PAD VREF PU_OK VDD VSS VDDIO VSSIO
 * RX: resistively fed current mirror, NMOS input pair, PMOS mirror load.
 * PAD > VREF raises SENSE. The NAND inverts and qualifies the decision.
-XRBIAS VDDIO BIAS VSSIO rhigh w=1.2u l=13u
-XBIAS BIAS BIAS VSSIO VSSIO sg13_hv_nmos w=3u l=0.65u ng=2
-XTAIL TAIL BIAS VSSIO VSSIO sg13_hv_nmos w=3u l=0.65u ng=2
-XRP MIRROR PAD  TAIL VSSIO sg13_hv_nmos w=5u l=0.55u ng=2
-XRR SENSE  VREF TAIL VSSIO sg13_hv_nmos w=5u l=0.55u ng=2
-XLP MIRROR MIRROR VDDIO VDDIO sg13_hv_pmos w=4u l=0.55u ng=2
-XLR SENSE  MIRROR VDDIO VDDIO sg13_hv_pmos w=4u l=0.55u ng=2
+XRBIAS VDDIO BIAS VSSIO rhigh w=1.2u l=8u
+XBIAS BIAS BIAS VSSIO VSSIO sg13_hv_nmos w=6u l=0.65u ng=2
+XTAIL TAIL BIAS VSSIO VSSIO sg13_hv_nmos w=6u l=0.65u ng=2
+XRP MIRROR PAD  TAIL VSSIO sg13_hv_nmos w=10u l=0.55u ng=2
+XRR SENSE  VREF TAIL VSSIO sg13_hv_nmos w=10u l=0.55u ng=2
+XLP MIRROR MIRROR VDDIO VDDIO sg13_hv_pmos w=8u l=0.55u ng=2
+XLR SENSE  MIRROR VDDIO VDDIO sg13_hv_pmos w=8u l=0.55u ng=2
 XDET SENSE PU_OK DEC_B VDDIO VSSIO ihp_sstl2_io_nand
 * Resistively loaded HV pull-down translates DEC_B without a 2.5 V gate
 * on any oxide in the core inverter. The only core-facing RX_LEVEL node
 * is pulled up to the 1.2 V rail. This draws core current for a low read.
-XRDOWN VDD RX_LEVEL VSS rhigh w=1.2u l=10u
-XDOWN RX_LEVEL DEC_B VSS VSS sg13_hv_nmos w=5u l=0.45u ng=2
-XRXB0 RX_LEVEL RX_B VDD VSS ihp_sstl2_core_inv
-XRXB1 RX_B IN VDD VSS ihp_sstl2_core_inv
+XRDOWN VDD RX_LEVEL VSS rhigh w=1.2u l=5u
+XDOWN RX_LEVEL DEC_B VSS VSS sg13_hv_nmos w=10u l=0.45u ng=2
+XRXB0 RX_LEVEL RX_B VDD VSS ihp_sstl2_core_inv wn=6u wp=12u
+XRXB1 RX_B IN VDD VSS ihp_sstl2_core_inv wn=6u wp=12u
 
 * TX: independently move data and core OE into the I/O domain. Qualify
 * OE after the shifter so PU_OK=0 dominates even if its latch is undefined.
@@ -64,9 +64,9 @@ XDN DATA_L EN N_B VDDIO VSSIO ihp_sstl2_io_nand wn=8u wp=9.6u
 XPPRE P_B P1 VDDIO VSSIO ihp_sstl2_io_inv wn=11u wp=25u fingers=4
 XPG P1 PG VDDIO VSSIO ihp_sstl2_io_inv wn=44u wp=40u fingers=8
 XNG N_B NG VDDIO VSSIO ihp_sstl2_io_inv wn=24u wp=58u fingers=6
-XDRVH DRIVER PG VDDIO VDDIO sg13_hv_pmos w=200u l=0.40u ng=40
-XDRVL DRIVER NG VSSIO VSSIO sg13_hv_nmos w=72u l=0.45u ng=18
-XRDRIVER DRIVER PAD VSSIO rppd w=8u l=0.6u
+XDRVH DRIVER PG VDDIO VDDIO sg13_hv_pmos w=400u l=0.40u ng=80
+XDRVL DRIVER NG VSSIO VSSIO sg13_hv_nmos w=144u l=0.45u ng=36
+XRDRIVER DRIVER PAD VSSIO rppd w=16u l=0.3u
 
 * PDK pad diodes for nominal loading/leakage, not qualified HBM/CDM or a
 * rail clamp. A separately validated rail clamp is a pad-ring obligation.
