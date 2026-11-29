@@ -101,6 +101,14 @@
 
 **PROVEN 语义兼容**：握手 FSM 两侧逐行同构（adpll_gen `ddr1_dqs_delay.v:125-160` vs ddr-phy `ddr_dqs_delay_adpll.sv:89-116`，含 ack 窗口内 idle 撤回不重编程、settle gate 强制低、TAP_ERROR 违规置位/成功清除）；`update_idle` 生成逻辑（`ddr1_ihp130_io.sv:203`）满足 adpll_gen "无突发无在途边沿才允许" 契约。
 
+
+
+---
+**G 项状态更新（2026-11-30，`8ab700a`/后续）：G1/G2/G4/G8 已在 ddr-phy 侧关闭
+（CELLS_PER_TAP=1/CELL_PS=63、删除双份拷贝直接编译上游源、SETTLE≤4 \$error、
+MAX_TAP=51 alias 封顶），G3 语义已写入 RTL header 文档化。G5/G6/G7 仍 open，
+阻塞于上游 PLL 控制架构修复（见 `ADPLL_DDR1_FCW3_CLOSURE_20261130.md` 持久性判决）。**
+
 ---
 
 # 推荐 pass-2 行动（按 风险/努力 排序）
