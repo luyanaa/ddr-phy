@@ -17,7 +17,7 @@ module ddr1_ihp130_io #(
     // Kept for compatibility; the ideal #delay is no longer used.
     parameter integer DQS_CAPTURE_DELAY_PS = 1500,
     parameter integer DQS_TAP_CODE = 9,
-    parameter integer DQS_LINE_CELL_PS = 35,
+    parameter integer DQS_LINE_CELL_PS = 63,  // sg13g2 TT behavioral cell delay (adpll_gen measured sizing)
     parameter integer DQS_LINE_IMPL = 0,
     // Per-lane overrides. -1 keeps the legacy single PAD_* value.
     parameter integer DQ_TX_PS = -1,
@@ -190,13 +190,14 @@ module ddr1_ihp130_io #(
         .VREF(VREF), .PU_OK(PU_OK), .DQ_I()
     );
 
-    // Repaired adpll_gen DDR1 DQS line: 128 x 2 fine cells, 7-bit code,
-    // output settle gate.  The old ideal #delay is removed.  update_idle is
-    // asserted only when no read burst is in flight and neither DQ nor DQS
-    // is being driven.
+    // Repaired adpll_gen DDR1 DQS line: 128 x 1 fine cell per tap (IHP130
+    // measured sizing — 2 cells/tap breaks the SS 200 ps step limit),
+    // 7-bit code, output settle gate.  The old ideal #delay is removed.
+    // update_idle is asserted only when no read burst is in flight and
+    // neither DQ nor DQS is being driven.
     ddr_dqs_delay_adpll #(
         .LANES(1), .TAP_BITS(TAP_BITS), .FIRST_STAGE(0), .STEP_CELLS(1),
-        .SETTLE_CYCLES(2), .CELLS_PER_TAP(2), .CELL_PS(DQS_LINE_CELL_PS),
+        .SETTLE_CYCLES(2), .CELLS_PER_TAP(1), .CELL_PS(DQS_LINE_CELL_PS),
         .LINE_NTAPS(128), .LINE_IMPL(DQS_LINE_IMPL)
     ) u_dqs_delay (
         .sys_clk(sys_clk), .rst(rst),

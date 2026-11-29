@@ -199,7 +199,13 @@ module ddr1_top #(
         if (TRAIN_ENABLE != 0) begin : g_trainer
             ddr_dqs_train #(
                 .LANES(1), .TAP_BITS(TAP_BITS), .SAMPLES_PER_TAP(2),
-                .MIN_WINDOW(2), .TIMEOUT_CYCLES(256)
+                .MIN_WINDOW(2), .TIMEOUT_CYCLES(256),
+                // SS alias-onset cap: at 100 ps/code the line reaches one
+                // bit time (5 ns) at ~code 51; higher codes sample aliased
+                // windows.  Conservative for TT/FF (65/45 ps -> wider true
+                // window).  To be driven by the TRIM_SEL corner strap when
+                // that mechanism exists (G7 open).
+                .MAX_TAP(51)
             ) train (
                 .sys_clk(sys_clk), .rst(rst), .start(trainer_start),
                 .tap_valid(trainer_tap_valid), .tap_ready(dqs_tap_ready),

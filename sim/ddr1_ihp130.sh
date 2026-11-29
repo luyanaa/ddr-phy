@@ -27,10 +27,10 @@ dqs_tx_ps=${DQS_TX_PS:--1}
 dqs_rx_ps=${DQS_RX_PS:--1}
 case "$profile" in
     tt) pad_tx=1300; pad_rx=1822; pad_oe=1500
-        dqs_tap_code=${DQS_TAP_CODE:-9}; dqs_cell_ps=${DQS_LINE_CELL_PS:-35} ;;
+        dqs_tap_code=${DQS_TAP_CODE:-10}; dqs_cell_ps=${DQS_LINE_CELL_PS:-63} ;;
     ss) pad_tx=1980; pad_rx=1822; pad_oe=2332
         dq_oe_ps=${DQ_OE_PS:-1820}
-        dqs_tap_code=${DQS_TAP_CODE:-5}; dqs_cell_ps=${DQS_LINE_CELL_PS:-61} ;;
+        dqs_tap_code=${DQS_TAP_CODE:-6}; dqs_cell_ps=${DQS_LINE_CELL_PS:-96} ;;
     *) echo "PAD_PROFILE must be tt or ss" >&2; exit 1 ;;
 esac
 
@@ -53,6 +53,7 @@ for ck in 10000 11000 12000; do
         rm -rf "$work"
         exit 1
     fi
+    # Compiles the upstream adpll_gen DQS line primitive directly (no local copy).
     if ! iverilog -g2012 -I "$work" -s tb_ddr1_ihp130_loop \
         -Ptb_ddr1_ihp130_loop.PAD_TX_PS="$pad_tx" \
         -Ptb_ddr1_ihp130_loop.PAD_RX_PS="$pad_rx" \
@@ -69,7 +70,7 @@ for ck in 10000 11000 12000; do
         -o "$work/ddr1_pad.vvp" \
         "$work/ddr1_controller_net.v" "$work/ddr1_top.sv" "$work/ddr1_init.sv" \
         "$work/ddr1_phy.sv" "$work/ddr_edge_out.sv" "$work/ddr_read_capture.sv" \
-        "$work/ddr_dqs_train.sv" rtl/ddr1_dqs_delay_line_phys.v \
+        "$work/ddr_dqs_train.sv" /grid/adpll_gen/src/ddr1_dqs_delay_line_phys.v \
         rtl/ddr_dqs_delay_adpll.sv rtl/ihp130_sstl2_dq_model.sv rtl/ddr1_ihp130_io.sv \
         sim/ddr1_device_model.sv sim/ddr1_timing_checker.sv tb/tb_ddr1_ihp130_loop.sv; then
         echo "iverilog failed at CK=$ck pad=$profile" >&2

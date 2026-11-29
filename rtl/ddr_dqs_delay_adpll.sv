@@ -54,6 +54,9 @@ module ddr_dqs_delay_adpll #(
         if (LANES < 1 || TAP_BITS < 1 || STEP_CELLS < 1 ||
             SETTLE_CYCLES < 1 || FIRST_STAGE < 0)
             $error("ddr_dqs_delay_adpll parameter out of legal range");
+        if (SETTLE_CYCLES > 4)
+            $error("ddr_dqs_delay_adpll: SETTLE_CYCLES=%0d exceeds requirement cap 4",
+                   SETTLE_CYCLES);
         if (STAGES > LINE_NTAPS)
             $error("ddr_dqs_delay_adpll: STAGES=%0d exceeds LINE_NTAPS=%0d",
                    STAGES, LINE_NTAPS);

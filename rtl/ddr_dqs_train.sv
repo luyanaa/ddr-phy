@@ -5,7 +5,11 @@ module ddr_dqs_train #(
     parameter integer TAP_BITS = 4,
     parameter integer SAMPLES_PER_TAP = 2,
     parameter integer MIN_WINDOW = 2,
-    parameter integer TIMEOUT_CYCLES = 256
+    parameter integer TIMEOUT_CYCLES = 256,
+    // Highest tap code the sweep visits.  Defaults to the full code range;
+    // consumers on delay lines whose range exceeds one bit time must cap it
+    // below the alias onset (see ddr1_top instantiation).
+    parameter integer MAX_TAP = (1 << TAP_BITS) - 1
 ) (
     input  wire                         sys_clk,
     input  wire                         rst,
@@ -203,7 +207,7 @@ module ddr_dqs_train #(
                                 end
                             end
 
-                            if (&sweep_tap) begin
+                            if (sweep_tap == TAP_BITS'(MAX_TAP)) begin
                                 state <= ST_DECIDE;
                             end else begin
                                 sweep_tap <= sweep_tap + 1'b1;
