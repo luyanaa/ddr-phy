@@ -92,36 +92,97 @@ signature of routed signal metal inside the power mesh) exist inside either
 blob. Metal-only extraction cannot see through devices, so substrate
 bridging remains the domain of full LVS — the signoff run is the authority.
 
-## Current flat-DRC residue
+## Current flat-DRC residue (2026-11-29, post antenna-diode insertion)
 
-The latest full flat-DRC state is intentionally reported as **residue**, not
-as a hidden waiver:
+The full flat deck reports **3 items, all ANT.16_i_ANT.4, nothing else** —
+down from the 178-item baseline (170 ANT.4 + 7 ANT.5 + 1 DF.13_LV) of the
+pre-insertion chip.  Every other family — DF.13/DF.14, CUP.2, M1.2a, M2.2a,
+NW.2b, OFFGRID, the entire V1/V2/V3 via family, density — is exactly zero.
 
-* **ANT.16_i_ANT.4 / ANT.16_i_ANT.5** (170 + 7) — real antenna exposure.
-  These are not extraction artifacts: the RDB values show small gate areas
-  (about 1.68 µm² class), zero counted diode discharge (`DIODES_AREA=0`) on
-  145 of the worst items, and ratios in the ~485–739 range against the 400
-  limit.  Violation markers overlap the deterministic chip-top routes
-  (cmd_o/ck_o/dq_o/dq_i/n_dq_oe).  The mechanism is the textbook one: long
-  wires feeding receiver input gates have no discharge path when M3/M4 are
-  plasma-etched, because driver-side diffusion only exists at M1 and the
-  per-layer check is independent per etch step.  Repair options are the
-  foundry-documented ones — jumper-style layer distribution in the router,
-  or `gf180mcu_as_sc_mcu7t3v3__diode_2` insertion (1.12×3.92 µm ANTENNACELL,
-  stock) — versus a documented waiver; this is a design decision, not a
-  router defect.
-* **DF.13_LV** — one well-tap proximity item on the standalone inverter.
-  A single bare inverter cannot legally accept the required tap cell in the
-  available geometry (proven geometrically); the correct fix is a future
-  custom inverter+tap cluster or a placement/architecture change.
-* **Cleared families (full flat deck, 2026-11-29 final):** DM*.3, DPF.x,
-  DCF.x, density, M1.2a, M2.2a, V1.3d, V1.4a, V1.4c, PL.8, M*.4 — all zero.
-  The complete full-deck total is **178 items: 170 ANT.16_i_ANT.4 +
-  7 ANT.16_i_ANT.5 + 1 DF.13_LV, nothing else**.  The inverter via chain
-  (V1.3d→V1.4a→V1.4c) was closed by deterministic geometry: VIA_Y center
-  1.52 (bottom enclosure 0.13, trigger threshold 0.04) + ACC_Y_BRIDGE top
-  1.70 (V1.4a needs 0.01, V1.4c needs 0.04; corner spacing to the dq_oe
-  wire row 0.301 and to the A bridge 0.302, both >= 0.28).
+### Antenna repair: what was done and why it works
+
+The mechanism was pinned down experimentally before any fix was attempted
+(single-diode experiment on cmd_o[0]: 25 violations cleared by one stock
+ANTENNACELL, positions across cavity/padring/core zones):
+
+* the antenna deck evaluates connectivity **per metal layer at that layer's
+  etch step**: at the Metal3 check the graph reaches only up to M3, so a
+  driver drain whose escape needs M4/M5 is unreachable — the island feeding
+  a receiver input gate has `DIODES_AREA=0` even though silicon is fully
+  wired.  This is real plasma-induced-damage exposure, not an artifact.
+* the relief budget is `ratio = 0.54·(2L+2w) / (garea + mf·darea) ≤ 400`
+  with `mf=2` for thin gates; crucially **the nwell does not count** — only
+  contact-connected n+/p+ diffusion does — so one stock `diode_2` instance
+  contributes `darea = 0.44 µm²`, and long trunks need 1–5 parallel diodes
+  **inside the same etch-time connectivity component**.
+* `gf180mcu_as_sc_mcu7t3v3__diode_2` needs no rail connection: its
+  anti-parallel junctions (p+ in floating nwell, n+ in psub) clamp the net
+  directly; the rails exist only for row abutment.
+
+`generator/emit_chip_diodes.py` implements this deterministically:
+
+* **128 instances** of a custom `ant_diode_tap` cluster across 39 nets.
+  The cluster is the stock diode_2 plus a library tap_2 at +1.6 µm, whose
+  nwell overlaps the diode nwell by 0.38 µm into ONE merged nwell — required
+  because DF.13_LV measures tap distance *through contiguous nwell*
+  (separate wells can never satisfy it), and library cells carry no taps at
+  all (DF.13/DF.14 fired 40+37 times on the first bare-diode attempt).
+  The cluster standalone passes the comp deck with 0 violations.
+* **per-component budgeting**: each net is decomposed into M3-etch-time
+  connectivity components (correct GF180 5LM layer stack: M1=34 via1=35
+  M2=36 pad=37 via2=38 **M3=42** via3=40 M4=46 via4=41 M5=81 — see
+  `chip_geom.py` header; the router pickle uses the same numbering and
+  gl38/40 entries are *via pads*, not wires).  Every component with
+  ≥60 µm of M3 wire, every largest component, and every component adjacent
+  to a tile/core pin boundary receives `ceil(per/352)` diodes (cap 5).
+* bridges drop via stacked columns to M1 with 0.46 µm pads (0.07+
+  enclosure, satisfies V*.3x/4x on both sides), zigzag-routed through the
+  tap-free corridors of the cluster, validated against same-layer foreign
+  metal (exact region booleans for the power overlay), tile/core bboxes,
+  previously placed diodes (1.45 µm bbox margin covering NW.2b=1.4), and
+  same-net near-misses (M1.2a applies regardless of net).
+
+### The 3 remaining items — one island, honest residue
+
+All 3 items share identical values (`per=414.5, ratio=622`) at
+(x772–857, y930–934): **one connectivity island** feeding input gates of
+the dq tile column.  It is a *pin-neck component*: its chip-level M3 wiring
+is a ~300×3 µm filament corridor hard against the core's west wall, yet it
+inherits the tile-internal M3 perimeter, so it violates at ratio 622 while
+being geometrically too dense to host even one 3.6×4.8 µm diode cluster
+(186/150 candidates rejected in a no-diode world — the corridor simply has
+no 4×5 µm hole).  This is **not** a placement-scanner deficiency; it is an
+architecture limitation:
+
+* the correct fix is **router-level antenna jumpering** — carry the last
+  few µm into receiver input pins on M4/M5 so the victim gates never sit
+  in an M3-etch island at all (the standard industry technique), or
+* a custom minimal-geometry ANTENNACELL (small n+/psub junction without
+  the stock cell's tall dual-junction layout), which needs its own
+  verification and is a design-change decision,
+* an M3 neck-strap merging the victim island into the protected trunk
+  island was implemented and **rejected**: the corridor admits no strap
+  either, and partial injections caused M2.2a/V2.1 regressions (code
+  retained, disabled, in `emit_chip_diodes.py`).
+
+Until one of those is decided, the residue is real plasma-charging exposure
+on one island affecting (at most) a few receiver gates of dq_i[5]/dq_i[7]
+and must not be silently waived.
+
+### DF.13_LV inverter — resolved
+
+`dqoe_inv_tap` (inverter + tap_2 at +3.0 µm, merged nwell, rail-bridged)
+replaced the bare inverter in `emit_chip_base.py`; it passes the comp deck
+standalone with 0 violations and contributes zero items to the chip DRC.
+
+### Layer-mapping incident (for the record)
+
+The first diode-injection run (482 items) traced to a wrong layer map in
+the insertion pass — gl38/40/42 were treated as M3/M4/M5 when they are
+via2/via3/M3 in GF180 5LM, and pad=37 (the bond-pad opening) received
+spurious shapes, which also fabricated 104 CUP.2 items.  After correction
+all of those families returned exactly zero.  The authoritative stack is
+now documented in `chip_geom.py` and the emitter header.
 
 ## What was wrong before (for the record)
 
@@ -138,10 +199,8 @@ as a hidden waiver:
 
 ## Remaining work
 
-1. Decide the antenna strategy: protection diodes/re-design versus a
-   documented, risk-assessed waiver.  The current evidence says the
-   violations are real, not DRC noise.
-2. Resolve the single DF.13_LV inverter tap placement by a custom
-   inverter+tap cluster or architecture change.
-3. ESD qualification still needs TLP data — unchanged, `capability_report.md`
+1. Close the last antenna island (3 items, dq tile pin-neck): decide
+   between router-level M4/M5 jumpering into receiver pins versus a custom
+   minimal ANTENNACELL.  Both are design decisions, not scanner tweaks.
+2. ESD qualification still needs TLP data — unchanged, `capability_report.md`
    stays NO_GO regardless of chip-top progress.
