@@ -36,7 +36,135 @@ Xdq5 n_dq_o_5 n_dq_oe_b n_dq_i_5 VDDIO VDDIO VSSIO pad_dq[5] gf180_pad_tile
 Xdq6 n_dq_o_6 n_dq_oe_b n_dq_i_6 VDDIO VDDIO VSSIO pad_dq[6] gf180_pad_tile
 Xdq7 n_dq_o_7 n_dq_oe_b n_dq_i_7 VDDIO VDDIO VSSIO pad_dq[7] gf180_pad_tile
 Xck n_ck_o VSSIO nc_in_ck VDDIO VDDIO VSSIO pad_ck gf180_pad_tile
-Xinv_oe VDD VSS n_dq_oe_b n_dq_oe gf180mcu_as_sc_mcu7t3v3__inv_2
+Xinv_oe VDD VSS n_dq_oe_b n_dq_oe dqoe_inv_tap
+
+Xdio_ck_o n_ck_o ant_diode_tap
+Xdio_ck_o n_ck_o ant_diode_tap
+Xdio_ck_o n_ck_o ant_diode_tap
+Xdio_ck_o n_ck_o ant_diode_tap
+Xdio_ck_o n_ck_o ant_diode_tap
+Xdio_cmd_o_0 n_cmd_o_0 ant_diode_tap
+Xdio_cmd_o_0 n_cmd_o_0 ant_diode_tap
+Xdio_cmd_o_0 n_cmd_o_0 ant_diode_tap
+Xdio_cmd_o_0 n_cmd_o_0 ant_diode_tap
+Xdio_cmd_o_0 n_cmd_o_0 ant_diode_tap
+Xdio_cmd_o_10 n_cmd_o_10 ant_diode_tap
+Xdio_cmd_o_10 n_cmd_o_10 ant_diode_tap
+Xdio_cmd_o_10 n_cmd_o_10 ant_diode_tap
+Xdio_cmd_o_10 n_cmd_o_10 ant_diode_tap
+Xdio_cmd_o_11 n_cmd_o_11 ant_diode_tap
+Xdio_cmd_o_12 n_cmd_o_12 ant_diode_tap
+Xdio_cmd_o_12 n_cmd_o_12 ant_diode_tap
+Xdio_cmd_o_12 n_cmd_o_12 ant_diode_tap
+Xdio_cmd_o_12 n_cmd_o_12 ant_diode_tap
+Xdio_cmd_o_13 n_cmd_o_13 ant_diode_tap
+Xdio_cmd_o_13 n_cmd_o_13 ant_diode_tap
+Xdio_cmd_o_13 n_cmd_o_13 ant_diode_tap
+Xdio_cmd_o_13 n_cmd_o_13 ant_diode_tap
+Xdio_cmd_o_14 n_cmd_o_14 ant_diode_tap
+Xdio_cmd_o_14 n_cmd_o_14 ant_diode_tap
+Xdio_cmd_o_15 n_cmd_o_15 ant_diode_tap
+Xdio_cmd_o_15 n_cmd_o_15 ant_diode_tap
+Xdio_cmd_o_15 n_cmd_o_15 ant_diode_tap
+Xdio_cmd_o_16 n_cmd_o_16 ant_diode_tap
+Xdio_cmd_o_16 n_cmd_o_16 ant_diode_tap
+Xdio_cmd_o_16 n_cmd_o_16 ant_diode_tap
+Xdio_cmd_o_17 n_cmd_o_17 ant_diode_tap
+Xdio_cmd_o_17 n_cmd_o_17 ant_diode_tap
+Xdio_cmd_o_18 n_cmd_o_18 ant_diode_tap
+Xdio_cmd_o_18 n_cmd_o_18 ant_diode_tap
+Xdio_cmd_o_18 n_cmd_o_18 ant_diode_tap
+Xdio_cmd_o_19 n_cmd_o_19 ant_diode_tap
+Xdio_cmd_o_19 n_cmd_o_19 ant_diode_tap
+Xdio_cmd_o_19 n_cmd_o_19 ant_diode_tap
+Xdio_cmd_o_19 n_cmd_o_19 ant_diode_tap
+Xdio_cmd_o_1 n_cmd_o_1 ant_diode_tap
+Xdio_cmd_o_1 n_cmd_o_1 ant_diode_tap
+Xdio_cmd_o_1 n_cmd_o_1 ant_diode_tap
+Xdio_cmd_o_1 n_cmd_o_1 ant_diode_tap
+Xdio_cmd_o_1 n_cmd_o_1 ant_diode_tap
+Xdio_cmd_o_20 n_cmd_o_20 ant_diode_tap
+Xdio_cmd_o_20 n_cmd_o_20 ant_diode_tap
+Xdio_cmd_o_20 n_cmd_o_20 ant_diode_tap
+Xdio_cmd_o_20 n_cmd_o_20 ant_diode_tap
+Xdio_cmd_o_2 n_cmd_o_2 ant_diode_tap
+Xdio_cmd_o_2 n_cmd_o_2 ant_diode_tap
+Xdio_cmd_o_2 n_cmd_o_2 ant_diode_tap
+Xdio_cmd_o_2 n_cmd_o_2 ant_diode_tap
+Xdio_cmd_o_3 n_cmd_o_3 ant_diode_tap
+Xdio_cmd_o_3 n_cmd_o_3 ant_diode_tap
+Xdio_cmd_o_3 n_cmd_o_3 ant_diode_tap
+Xdio_cmd_o_4 n_cmd_o_4 ant_diode_tap
+Xdio_cmd_o_4 n_cmd_o_4 ant_diode_tap
+Xdio_cmd_o_4 n_cmd_o_4 ant_diode_tap
+Xdio_cmd_o_5 n_cmd_o_5 ant_diode_tap
+Xdio_cmd_o_5 n_cmd_o_5 ant_diode_tap
+Xdio_cmd_o_5 n_cmd_o_5 ant_diode_tap
+Xdio_cmd_o_5 n_cmd_o_5 ant_diode_tap
+Xdio_cmd_o_6 n_cmd_o_6 ant_diode_tap
+Xdio_cmd_o_6 n_cmd_o_6 ant_diode_tap
+Xdio_cmd_o_6 n_cmd_o_6 ant_diode_tap
+Xdio_cmd_o_6 n_cmd_o_6 ant_diode_tap
+Xdio_cmd_o_6 n_cmd_o_6 ant_diode_tap
+Xdio_cmd_o_6 n_cmd_o_6 ant_diode_tap
+Xdio_cmd_o_7 n_cmd_o_7 ant_diode_tap
+Xdio_cmd_o_7 n_cmd_o_7 ant_diode_tap
+Xdio_cmd_o_7 n_cmd_o_7 ant_diode_tap
+Xdio_cmd_o_7 n_cmd_o_7 ant_diode_tap
+Xdio_cmd_o_7 n_cmd_o_7 ant_diode_tap
+Xdio_cmd_o_8 n_cmd_o_8 ant_diode_tap
+Xdio_cmd_o_8 n_cmd_o_8 ant_diode_tap
+Xdio_cmd_o_8 n_cmd_o_8 ant_diode_tap
+Xdio_cmd_o_8 n_cmd_o_8 ant_diode_tap
+Xdio_cmd_o_8 n_cmd_o_8 ant_diode_tap
+Xdio_cmd_o_9 n_cmd_o_9 ant_diode_tap
+Xdio_cmd_o_9 n_cmd_o_9 ant_diode_tap
+Xdio_cmd_o_9 n_cmd_o_9 ant_diode_tap
+Xdio_cmd_o_9 n_cmd_o_9 ant_diode_tap
+Xdio_dq_i_0 n_dq_i_0 ant_diode_tap
+Xdio_dq_i_0 n_dq_i_0 ant_diode_tap
+Xdio_dq_i_1 n_dq_i_1 ant_diode_tap
+Xdio_dq_i_1 n_dq_i_1 ant_diode_tap
+Xdio_dq_i_1 n_dq_i_1 ant_diode_tap
+Xdio_dq_i_1 n_dq_i_1 ant_diode_tap
+Xdio_dq_i_1 n_dq_i_1 ant_diode_tap
+Xdio_dq_i_2 n_dq_i_2 ant_diode_tap
+Xdio_dq_i_2 n_dq_i_2 ant_diode_tap
+Xdio_dq_i_2 n_dq_i_2 ant_diode_tap
+Xdio_dq_i_2 n_dq_i_2 ant_diode_tap
+Xdio_dq_i_2 n_dq_i_2 ant_diode_tap
+Xdio_dq_i_4 n_dq_i_4 ant_diode_tap
+Xdio_dq_i_5 n_dq_i_5 ant_diode_tap
+Xdio_dq_i_5 n_dq_i_5 ant_diode_tap
+Xdio_dq_i_5 n_dq_i_5 ant_diode_tap
+Xdio_dq_i_5 n_dq_i_5 ant_diode_tap
+Xdio_dq_i_6 n_dq_i_6 ant_diode_tap
+Xdio_dq_i_7 n_dq_i_7 ant_diode_tap
+Xdio_dq_i_7 n_dq_i_7 ant_diode_tap
+Xdio_dq_i_7 n_dq_i_7 ant_diode_tap
+Xdio_dq_i_7 n_dq_i_7 ant_diode_tap
+Xdio_dq_o_0 n_dq_o_0 ant_diode_tap
+Xdio_dq_o_0 n_dq_o_0 ant_diode_tap
+Xdio_dq_o_0 n_dq_o_0 ant_diode_tap
+Xdio_dq_o_0 n_dq_o_0 ant_diode_tap
+Xdio_dq_o_0 n_dq_o_0 ant_diode_tap
+Xdio_dq_o_1 n_dq_o_1 ant_diode_tap
+Xdio_dq_o_1 n_dq_o_1 ant_diode_tap
+Xdio_dq_o_2 n_dq_o_2 ant_diode_tap
+Xdio_dq_o_2 n_dq_o_2 ant_diode_tap
+Xdio_dq_o_3 n_dq_o_3 ant_diode_tap
+Xdio_dq_o_3 n_dq_o_3 ant_diode_tap
+Xdio_dq_o_3 n_dq_o_3 ant_diode_tap
+Xdio_dq_o_4 n_dq_o_4 ant_diode_tap
+Xdio_dq_o_4 n_dq_o_4 ant_diode_tap
+Xdio_dq_o_5 n_dq_o_5 ant_diode_tap
+Xdio_dq_o_6 n_dq_o_6 ant_diode_tap
+Xdio_dq_o_7 n_dq_o_7 ant_diode_tap
+Xdio_dq_o_7 n_dq_o_7 ant_diode_tap
+Xdio_dq_o_7 n_dq_o_7 ant_diode_tap
+Xdio_dq_o_7 n_dq_o_7 ant_diode_tap
+Xdio_dq_oe n_dq_oe ant_diode_tap
+Xdio_n_dq_oe n_dq_oe_b ant_diode_tap
 
 Xcore VDD VSS n_ck_o n_cmd_o_0 n_cmd_o_1 n_cmd_o_2 n_cmd_o_3 n_cmd_o_4 n_cmd_o_5 n_cmd_o_6 n_cmd_o_7 n_cmd_o_8 n_cmd_o_9 n_cmd_o_10 n_cmd_o_11 n_cmd_o_12 n_cmd_o_13 n_cmd_o_14 n_cmd_o_15 n_cmd_o_16 n_cmd_o_17 n_cmd_o_18 n_cmd_o_19 n_cmd_o_20 n_dq_o_0 n_dq_o_1 n_dq_o_2 n_dq_o_3 n_dq_o_4 n_dq_o_5 n_dq_o_6 n_dq_o_7 n_dq_i_0 n_dq_i_1 n_dq_i_2 n_dq_i_3 n_dq_i_4 n_dq_i_5 n_dq_i_6 n_dq_i_7 n_dq_oe sdram_phy_core
 
@@ -48,5 +176,8 @@ Xcore VDD VSS n_ck_o n_cmd_o_0 n_cmd_o_1 n_cmd_o_2 n_cmd_o_3 n_cmd_o_4 n_cmd_o_5
 .SUBCKT gf180_pad_core OUT OE_N IN VDDIO PU_OK VSSIO PAD
 .ENDS
 
-.SUBCKT gf180mcu_as_sc_mcu7t3v3__inv_2 VDD VSS Y A
+.SUBCKT dqoe_inv_tap VDD VSS Y A
+.ENDS
+
+.SUBCKT ant_diode_tap DIODE
 .ENDS

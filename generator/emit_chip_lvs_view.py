@@ -88,7 +88,9 @@ def main():
     # and re-label all six ports on Metal1.  The well-tie positions coincide
     # with the rails (VNW sits inside the VDD rail, VPW inside the VSS rail),
     # so every port lands on its correct net.
-    inv = ly.cell("gf180mcu_as_sc_mcu7t3v3__inv_2")
+    inv = ly.cell("dqoe_inv_tap")
+    if inv is None:
+        inv = ly.cell("gf180mcu_as_sc_mcu7t3v3__inv_2")
     if inv is not None:
         # capture the Metal1 drawing shapes before wiping
         m1_draw = None
@@ -126,6 +128,49 @@ def main():
             txt = pya.Text(name, pya.Trans(pya.Point(int(x * um), int(y * um))))
             inv.shapes(labli).insert(txt)
     print("black-boxed inverter (pin-only, 6 ports on Metal1)")
+
+    # Black-box the antenna diodes identically: the foundry ANTENNACELL
+    # junctions are correct by construction; chip-top LVS verifies only the
+    # DIODE boundary pin.  Keep the pin Metal1 strip, drop wells/diffusion,
+    # relabel one DIODE port at the pin centre.
+    dio = ly.cell("ant_diode_tap")
+    if dio is None:
+        dio = ly.cell("gf180mcu_as_sc_mcu7t3v3__diode_2")
+    if dio is not None:
+        m1_draw = None
+        m1_lab = None
+        for li in range(ly.layers()):
+            inf = ly.get_info(li)
+            if inf.layer == 34 and inf.datatype == 0:
+                m1_draw = li
+            elif inf.layer == 34 and inf.datatype == 10:
+                m1_lab = li
+        kept = []
+        if m1_draw is not None:
+            for sh in dio.shapes(m1_draw).each():
+                b = sh.bbox()
+                # keep ONLY the diode pin strip (x[0.33,0.63] y[0.805,2.75]
+                # cell-local).  A width-only filter accidentally retained
+                # the tap_2 cell's narrow M1 tap straps, which extraction
+                # then promoted as two extra boundary pins ($2/$3) and
+                # broke LVS (2026-11-29); the strip is identified exactly
+                # by its cell-local bounding box.
+                x0 = b.left * ly.dbu; x1 = b.right * ly.dbu
+                y0 = b.bottom * ly.dbu; y1 = b.top * ly.dbu
+                if (abs(x0 - 0.33) < 0.02 and abs(x1 - 0.63) < 0.02 and
+                        abs(y0 - 0.805) < 0.02 and abs(y1 - 2.75) < 0.02):
+                    kept.append(sh.polygon)
+        for li in range(ly.layers()):
+            dio.shapes(li).clear()
+        dio.clear_insts()
+        if m1_draw is not None:
+            for poly in kept:
+                dio.shapes(m1_draw).insert(poly)
+        labli = m1_lab if m1_lab is not None else ly.layer(34, 10)
+        um = 1.0 / ly.dbu
+        txt = pya.Text("DIODE", pya.Trans(pya.Point(int(0.48 * um), int(1.78 * um))))
+        dio.shapes(labli).insert(txt)
+        print("black-boxed antenna diode (pin-only, 1 port on Metal1)")
 
     # The schematic pad_tile is an empty black box.  Build the chip-facing
     # tile pins SYNTHETICALLY: small patches placed exactly where top-level

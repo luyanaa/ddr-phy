@@ -88,7 +88,29 @@ def main():
     # with VSS (the rails overlap in the abstracted layout), so extraction
     # sees a FOUR-pin interface VDD|VNW VPW|VSS Y A.  The schematic must
     # mirror that arity or the circuits can never match.
-    lines.append("Xinv_oe VDD VSS n_dq_oe_b n_dq_oe gf180mcu_as_sc_mcu7t3v3__inv_2")
+    lines.append("Xinv_oe VDD VSS n_dq_oe_b n_dq_oe dqoe_inv_tap")
+    lines.append("")
+
+    # antenna diodes: one stock ANTENNACELL per routed signal net, placed
+    # by generator/emit_chip_diodes.py and connected to the net through
+    # low metal only.  They are black-boxed in the LVS view like the
+    # inverter and the core; chip-top LVS verifies the boundary pin.
+    # Routed-net names map to schematic nets: n_dq_oe (the inverted,
+    # tile-side OE) is n_dq_oe_b in the schematic; dq_oe is n_dq_oe.
+    import pickle as _pk
+    try:
+        _diodes = _pk.load(open("/tmp/chiptop_diodes.pkl", "rb"))
+    except OSError:
+        _diodes = []
+    def _sch_net(rnet):
+        if rnet == "n_dq_oe":
+            return "n_dq_oe_b"
+        if rnet in ("dq_oe", "ck_o"):
+            return "n_" + rnet
+        return "n_" + rnet.replace("[", "_").replace("]", "")
+    for rnet, dx, dy, kind in sorted(_diodes):
+        lines.append("Xdio_%s %s ant_diode_tap"
+                     % (rnet.replace("[", "_").replace("]", ""), _sch_net(rnet)))
     lines.append("")
 
     # core instance
@@ -118,7 +140,15 @@ def main():
     # the physical transistor internals are correct by construction and are
     # abstracted out of the LVS view.  Pin order matches the reference CDL
     # (gf180mcu_as_sc_mcu7t3v3.cdl): VDD VNW VPW VSS Y A.
-    lines.append(".SUBCKT gf180mcu_as_sc_mcu7t3v3__inv_2 VDD VSS Y A")
+    lines.append(".SUBCKT dqoe_inv_tap VDD VSS Y A")
+    lines.append(".ENDS")
+    lines.append("")
+
+    # Black box: ant_diode_tap = the foundry ANTENNACELL (diode_2) plus an
+    # abutting tap_2 for DF.13/DF.14 closure.  Its diffusion junctions are
+    # correct by construction; only the DIODE pin boundary connectivity is
+    # verified at chip-top level.
+    lines.append(".SUBCKT ant_diode_tap DIODE")
     lines.append(".ENDS")
     lines.append("")
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
