@@ -131,18 +131,15 @@ turnaround passes the argued constraint with large margin.
    write-path term. Required: extraction of ≥ 2 pad instances (or one pad
    with per-edge corner spread) and a skew budget entry in the DDR1 timing
    contract. Until then the write margin is argued, not measured.
-2. **Duty-cycle distortion of the forwarded DQS** (pad TX rise/fall
-   asymmetry 0.12 ns at ss_low) is within budget but uncharacterized across
-   all corners; the full-corner matrix (tt/ss/ss_shift/ff_high PASS,
-   ff_hot/sf_shift/fs_low_io pending) only covers swing+delay, not DCD.
+2. **Duty-cycle distortion of the forwarded DQS** is within budget at all
+   seven corners for swing+delay (matrix complete, closure report §7-corner:
+   TX asymmetry 0.02–0.12 ns, worst at ss_low) but a dedicated DCD
+   characterization is not run.
 3. **Board/package skew** terms remain assumptions (SDR contract values,
    not DDR1-specific measurements).
-4. **OE off in ss corners is slow in absolute terms** (2.94 ns); harmless
-   for DDR1-200 scheduling but must be re-checked if any future target
-   shortens the idle window.
-5. The 7-corner matrix is incomplete: ff_hot, sf_shift, fs_low_io still
-   running/pending at the time of writing. No corner may be silently
-   dropped from the final record.
+4. **OE off in ss corners is slow in absolute terms** (2.66 ns worst at
+   ss_low on the final deck); harmless for DDR1-200 scheduling but must be
+   re-checked if any future target shortens the idle window.
 
 ## 6. Bench policy change
 

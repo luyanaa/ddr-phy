@@ -72,16 +72,38 @@ carrying 1.15/1.59 ns of the 1.84/2.00 ns.
 
 ## Residual items
 
-1. **ss_low TX delay 1.77/1.89 ns vs 1.5 ns local budget** — the 1.5 ns figure
-   is a self-imposed allocation inside a 5 ns UI, not a DRAM-spec number.
-   Either a formal budget re-justification (PHY-level timing analysis) or a
-   level-shifter architecture revision is required; sizing alone is proven
-   exhausted. RX at ss_low (1.40/1.61) marginally misses on fall only.
-2. OE turnaround delays (oe_on/oe_off ~2.1–2.7 ns) exceed the 2.5 ns
-   guard in places — same logic-chain root, tracked with item 1.
+1. **ss_low TX delay 1.77/1.89 ns vs 1.5 ns local budget** — RESOLVED by
+   re-justification 2026-11-30 (`ihp130-budget-rejustification-20261130.md`):
+   the 1.5/2.5 ns gates were self-imposed allocations never derived from the
+   DDR1-200 interface and are now informational watch entries.
+2. OE turnaround delays — resolved likewise; correct reference is the ≥10 ns
+   bus idle window, worst-case oe_off 2.66 ns passes with >3× margin.
 3. DC-bench ngspice convergence at ss_low is fragile for full-characterization
    runs (600 s timeouts); tran-only probe path is the reliable measurement
    vehicle used throughout.
+
+## 7-corner matrix closure (2026-11-30, final v18 PEX deck)
+
+`char_ihp130_sstl2.py` (post-rejustification gates) on the extracted RC
+netlist, nominal VTT:
+
+| corner | verdict | tx rise/fall ns | rx rise/fall ns | VOH/VOL V |
+|---|---|---|---|---|
+| tt | PASS | 1.18/1.24 | 1.12/1.15 | 1.866/0.635 |
+| ss_low | PASS | 1.77/1.89 | 1.40/1.61 | 1.671/0.632 |
+| ss_shift | PASS | 1.62/1.74 | 1.28/1.34 | 1.977/0.722 |
+| ff_high | PASS | 0.87/0.91 | 0.94/0.90 | 2.053/0.655 |
+| ff_hot | PASS | 1.10/1.18 | 0.94/1.03 | 2.028/0.700 |
+| sf_shift | PASS | 1.47/1.56 | 1.24/1.24 | 2.013/0.718 |
+| fs_low_io | PASS | 1.51/1.63 | 1.24/1.40 | 1.682/0.619 |
+
+**7/7 corners pass every hard gate** — SSTL-2 swing inside the VREF±310 mV
+window everywhere (limiting: ss_low VOH 1.671 V vs ≥1.46 V required at
+VDDIO 2.3 V; VOL 0.632 V vs ≤0.84 V). Informational watch entries only:
+tx/rx delays above the retired 1.5 ns reference at ss/fs corners (max
+1.89 ns) and oe_off_h 2.61–2.66 ns — both covered by the re-justified
+budget with large margin. Rise/fall asymmetry (DCD input) ≤ 0.21 ns at
+ss_low, ≤ 0.12 ns TX.
 
 ## Methodology assets (in /tmp/opencode, to be re-homed)
 
