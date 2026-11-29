@@ -13,6 +13,8 @@ Writes : gf180mcu_sdram_chip_top_lvsview.gds (abstract core, for LVS)
 Run    : klayout -b -r generator/emit_chip_lvs_view.py
 """
 import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pya
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -251,11 +253,28 @@ def main():
             tile.shapes(ly.layer(lnum, 10)).insert(
                 pya.Text(name, pya.Trans(pya.Point(int(x), int(y)))))
 
-        # signal pins: the exact strip polygons copied from the device cell
-        for name, poly in strip_tile.items():
-            tile.shapes(ly.layer(36, 0)).insert(poly)
-            pt = strip_label_pt[name]
-            put_label(36, name, pt.x, pt.y)
+        # Signal pins: the strip interface rectangles from chip_geom, in
+        # the raw master frame.  Copying the device-cell strip polygons was
+        # proven lossy in extraction (the pieces under the label points are
+        # narrow stubs that never reach the router wire contact points -
+        # extraction showed no OUT/OE_N/IN pins at all).  The chip_geom
+        # strip boxes are the same interface contract the router terminals
+        # and the merge verifier use, so overlap with the routed wires is
+        # guaranteed by construction and foreign-metal clearance is exactly
+        # what the router enforced around its terminals.
+        import chip_geom as _cg0
+        strip_boxes = {
+            "OUT": _cg0.STRIP_OUT,
+            "OE_N": _cg0.STRIP_OEN,
+            "IN": _cg0.STRIP_IN,
+        }
+        sxx, syy = 66.5 * um, 65.0 * um   # normalized -> raw master frame
+        for name, (bx0, by0, bx1, by1) in strip_boxes.items():
+            put_box(36, bx0 * um + sxx, by0 * um + syy,
+                    bx1 * um + sxx, by1 * um + syy)
+            put_label(36, name,
+                      (bx0 + bx1) / 2.0 * um + sxx,
+                      (by0 + by1) / 2.0 * um + syy)
 
         # power pins: the measured ring access zone is a set of disjoint
         # pieces (rotation-dependent tap positions).  Disjoint pieces each
@@ -267,21 +286,48 @@ def main():
         # are inside the zone, which is inside its bbox) and nothing else
         # (verified by extraction: any false merge shows as an extracted
         # alias like VDDIO|<signal>).
-        def zone_patch(zone):
-            bb = zone.bbox()
-            return bb.left, bb.bottom, bb.right, bb.top
-
-        x1, y1, x2, y2 = zone_patch(vddio_zone)
+        # Power interface patches = the real pad's power straps, fixed in
+        # the tile frame.  The measured tap-zone union bbox provably spans
+        # the entire tile (rotation-dependent taps touch every edge) and
+        # welded VDDIO/VSSIO together through the ring via stacks; the
+        # strap rectangles are the actual physical interface and are
+        # reached by the overlay taps by construction.
+        import chip_geom as _cg
+        sx, sy = 66.5 * um, 65.0 * um   # normalized -> raw master frame
+        x1, y1, x2, y2 = [v * um + o for v, o in zip(
+            _cg.VDDIO_M3_PIN, (sx, sy, sx, sy))]
+        # extend -y to cover the rot1 (right-edge) trunk contact rows:
+        # measured local y[-7,-3] there, vs y[3,7] for rot0/rot3 and
+        # y[8,12] for rot2.  y[0,25.4] alone misses right-edge tiles by
+        # 3 um (proven against the real instances 2026-11-29).
+        y1 -= int(7.0 * um)
         put_box(42, x1, y1, x2, y2)
         put_label(42, "VDDIO", (x1 + x2) // 2, (y1 + y2) // 2)
-        # PU_OK: physically part of the VDDIO strap inside the real pad,
-        # so its interface contract is "PU_OK lands on VDDIO".  A second
-        # label on the same patch merges the pin names PU_OK|VDDIO, which
-        # the micro-experiment proved matches the schematic whose instances
-        # tie both ports to VDDIO.
-        put_label(42, "PU_OK", x1 + (x2 - x1) // 4, (y1 + y2) // 2)
+        # PU_OK: inside the real pad it is a transistor-level node tied to
+        # the VDDIO domain; in the blackbox its interface contract is
+        # "lands on the top-level VDDIO net".  Labelling the SAME patch as
+        # both VDDIO and PU_OK merges the two pins inside the tile
+        # (extracted arity 6 != schematic 7, proven 2026-11-29).  The fix:
+        # a separate small patch, disjoint from the strap rect inside the
+        # tile but straddling the tile boundary in the cavity direction so
+        # it overlaps the same top-level VDDIO ring trunk metal.  Both pins
+        # then connect to VDDIO at top level - matching the schematic -
+        # while remaining distinct nets inside the tile (7-pin arity).
+        # Geometry (raw master frame, um): the VDDIO strap patch spans
+        # x[8.6,9.0] y[0,25.4]; the top-level ring trunk passes through
+        # tile-local y[3,7] for every orientation.  PU_OK gets its own
+        # patch x[9.3,9.7] y[3,7]: x-disjoint from the strap (distinct net
+        # inside the tile) but fully inside the trunk overlap zone (joins
+        # the VDDIO net at top level).  Verified against extraction: strap
+        # patches demonstrably reach the trunk (VDDIO blob spans the ring).
+        # span the union of all four rotations' trunk-contact rows
+        # (measured): rot1 needs y[-7,-3], rot0/rot3 y[3,7], rot2 y[8,12].
+        put_box(42, int(9.3 * um), int(-7.0 * um),
+                int(9.7 * um), int(12.0 * um))
+        put_label(42, "PU_OK", int(9.5 * um), int(2.5 * um))
 
-        x1, y1, x2, y2 = zone_patch(vssio_zone)
+        x1, y1, x2, y2 = [v * um + o for v, o in zip(
+            _cg.VSSIO_M4_PIN, (sx, sy, sx, sy))]
         put_box(46, x1, y1, x2, y2)
         put_label(46, "VSSIO", (x1 + x2) // 2, (y1 + y2) // 2)
 

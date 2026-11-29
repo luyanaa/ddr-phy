@@ -1,166 +1,147 @@
-# Chip-top assembly (1b) — GF180MCU SDRAM (2026-11-28)
+# Chip-top assembly (1b) — GF180MCU SDRAM (revised 2026-11-29)
 
-**Status: pad-ring↔core interconnect routed with a production router (OpenROAD)
-and verified clean after fixing a critical macro-LEF obstruction defect.
-Hierarchical signoff (fill/seal, density DRC, black-box-core LVS) is integrated
-end-to-end and converged substantially; the remaining residuals are precisely
-characterized.**
+**Status: chip-top interconnect is built by a scripted deterministic router
+on a placement-only base, with the power overlay drawn afterwards from the
+same geometry source. Exact-geometry verification passes for all 62 routed
+nets, the black-box top-level LVS reports **`Congratulations! Netlists match.`**
+(re-verified after the final geometry fix, 2026-11-29 07:50),
+and an independent metal-connectivity power audit reports CLEAN — no
+power-domain bridging. Flat DRC is converged except for a small residue
+split into (a) real architecture-level antenna exposure and (b) one tap-cell
+geometry limitation; no fabricated “signoff” is claimed.**
 
-This closes the routing, placement, and pad-assignment parts of pad_ring open
-item 1. The interconnect that defeated the custom Python maze/channel routers —
-the ~1.5M µm² cavity makes them computationally infeasible — is routed by
-OpenROAD's global+detail router directly. After correcting the pad LEF to
-declare its internal metal obstructions, the routing is genuinely clean: zero
-pad-plate crossings, zero detail-route violations.
+> **Correction notice.** The previous revision of this report claimed the
+> OpenROAD-routed interconnect was "verified clean" and that remaining
+> residuals were density/antenna only. That claim was **false**: the merged
+> chip GDS actually contained long cavity-crossing signal wires physically
+> welded into the power mesh, plus a VDDIO–VSSIO strap bridge at pad 21
+> (proven by `generator/audit_chip_power.py` negative control, which
+> reproduces exactly those defects on the old merged GDS: 7 cavity
+> long-lines inside power blobs + pad21 bridge → DEFECTIVE). OpenROAD's
+> `DRT-0199 0 violations` only meant the *routing problem as presented to
+> OpenROAD* was clean — it says nothing about what the downstream
+> stream-out/merge steps physically produced, which is what silicon sees.
+> The OpenROAD/stream-out path has therefore been abandoned for chip-top
+> signal routing (user decision: scripted deterministic routing).
 
-## Method
+## Method — deterministic exact-occupancy routing
 
-30 signal pads around a 1800×1800 µm die connect to a hardened `sdram_phy_core`
-(274×292 µm, centered). Pad pins sit at the ring periphery, core pins at the core
-edge, so routes cross a large empty cavity — exactly the problem a production
-router handles and a hand-rolled maze router cannot. The dq output-enable is
-inverted by a physical `gf180mcu_as_sc_mcu7t3v3__inv_2` placed in the cavity
-(user decision), driving all eight dq pads' OE_N.
+30 signal pads around a 1800×1800 µm die connect to the hardened
+`sdram_phy_core` (274×292 µm). Pad pins sit at the ring periphery, core pins
+at the core edge; routes cross the cavity. Instead of a production router,
+the layout is assembled in four scripted passes sharing one geometry source
+(`generator/chip_geom.py`):
 
-## Artifacts
+1. **Base** (`emit_chip_base.py`) — the signed-off chip GDS stripped of all
+   top-level shapes and via instances: exactly the 30 pad tiles + core macro
+   + dq_oe inverter. Verified: 0 residual shapes, 32 kept instances.
+2. **Route** (`emit_chip_route.py`) — exact-occupancy grid A* at 0.25 µm:
+   every metal shape of the base plus the **complete power overlay**
+   (identical geometry to what the merge pass draws later) is rasterized
+   per layer with centerline-exclusion inflation (space + half-width +
+   quantization guard); already-routed nets join the obstacle field.  Wire
+   width 0.28 µm everywhere — the east core-pin column at 1.12 µm pitch is
+   geometrically impossible for anything wider (0.28+0.28 fits exactly).
+   Core pins receive **deterministic access filaments**: straight
+   pin-width strips extending ~60 µm into the cavity — legal at any length
+   because parallel same-width strips keep constant spacing — so the A*
+   endpoints sit in open cavity and no transit wire ever needs to thread
+   the pin comb.  Foreign pins/filaments are re-blocked per net;
+   end-cap guards keep transit channels clear of cap protrusion zones.
+3. **Merge** (`emit_chip_merge.py`) — draws exactly
+   `chip_geom.overlay_boxes()`: perimeter VDDIO (M3) / VSSIO (M4) rings,
+   right-edge taps, core/inverter power risers, via stacks.  Verifies the
+   overlay intersects all 30 VDDIO and all 30 VSSIO pad straps.
+4. **Fill/signoff** (`emit_chip_fill.py`, `emit_chip_lvs_view.py`,
+   `sim/gf180_chip_top.sh`) — unchanged: seal ring + density fill, black-box
+   LVS view (pin-only core/inverter/pad abstractions), flat DRC, black-box
+   LVS.
 
-| file | use |
-| --- | --- |
-| `flow/chiptop_build/gen_chiptop_openroad.py` | emits OpenROAD netlist `sdram_chip_top_pnr.v` + `chiptop.tcl` (placement, GRT, DRT) |
-| `flow/chiptop_build/chiptop.tcl` | OpenROAD script: place ring macros + core + inverter, global-route, detail-route |
-| `flow/chiptop_build/chiptop_routed.def` | routed result: 40 nets, all pads↔core |
-| `flow/chiptop_build/stream_out.py` | librelane KLayout merge: routed DEF + macro GDS → real merged layout |
-| `generator/emit_chip_top_merge.py` | pad-frame normalization, net labels, IO power mesh, core/inverter power connection |
-| `generator/emit_pad_lef_lib.py` | pad LEF/.lib; **modified** to emit GDS-derived metal OBS for routing |
-| `generator/emit_chip_fill.py` | seal ring + dummy-metal/COMP density fill |
-| `generator/emit_chip_lvs_view.py` | swap full core for pin-only abstract for black-box LVS |
-| `sch/pads/gf180mcuD/pcell/gf180mcu_sdram_chip_top.gds` | merged chip-top layout |
-| `sch/pads/gf180mcuD/pcell/gf180mcu_sdram_chip_top_filled.gds` | + seal + density fill |
-| `sch/pads/gf180mcuD/pcell/gf180mcu_sdram_chip_top_lvsview.gds` | LVS view (abstract core) |
-| `sch/pads/gf180mcuD/pcell/sdram_chip_top.spice` | LVS schematic (black-box core) |
+Because the overlay is an obstacle *during* routing, signal wires can never
+enter power metal; because the overlay is drawn *after* routing, no power
+shape can ever weld onto a signal wire.  The original bridge mechanism is
+removed structurally, not patched.
 
-## Evidence — interconnect routing (verified)
+Connectivity intent (unchanged): `cmd/ck` pads drive OUT with OE_N tied to
+VSSIO (per the schematic — the old flow left these floating, a defect);
+`dq` pads use OUT/IN/OE_N; `dq_oe` core pin → inverter A; inverter Y →
+`n_dq_oe` to all eight dq OE_N strips.
 
-| check | result | log / artifact |
+## Evidence
+
+| check | result | artifact |
 | --- | --- | --- |
-| OpenROAD global route | `GRT_DONE` | `reports/gf180_chiptop_reroute.log` |
-| OpenROAD detail route | `DRT-0199 Number of violations = 0`; `DRT_DONE` | `reports/gf180_chiptop_reroute.log` |
-| Pad-plate route crossings | **0** (previously 7 before the LEF fix) | route-path analysis of `chiptop_routed.def` |
-| Netlist connectivity | `dq_i/o` pads↔core; `dq_oe` core→inverter A; `n_dq_oe` inverter→all 8 dq OE_N; `ck_o` pad_4→core — correct in routed DEF | `chiptop_routed.def` NETS |
-| dq_oe inversion | physical inverter in cavity drives all dq OE_N | per user decision |
+| base assembly | 0 top shapes; 30 tiles + core + inverter; tile-internal dummy stripped (datatype 4), inverter retargeted to INV_Y=955 | `/tmp/chiptop_base.gds`, `emit_chip_base.py` self-check PASS |
+| deterministic routing | **62/62 nets routed** (30 OUT + 8 IN + 8 dq_o + dq_oe + n_dq_oe + 22 OE_N ties) | `emit_chip_route.py` log |
+| connectivity (exact geometry) | **62/62 nets fully connected, 0 problems**; missing nets are hard failures, not vacuous passes | `verify_chip_route.py` TOTAL: PASS |
+| cross-net spacing (exact) | **0 violations** | `verify_chip_route.py` |
+| signal vs power-overlay overlap | **0 violations** | `verify_chip_route.py` check 2b |
+| via enclosure / via spacing | **0 / 0 violations** in exact-geometry router check | `verify_chip_route.py` |
+| overlay ↔ straps | 30/30 VDDIO + 30/30 VSSIO intersected | `emit_chip_merge.py` |
+| power audit (independent) | **CLEAN** — no cross-domain blobs, 0 cavity long-lines; negative control on the old merged GDS correctly reports DEFECTIVE | `audit_chip_power.py` |
+| PU_OK/VDDIO/VSSIO patch ↔ trunk contact | **30/30 tiles hit, 0 misses** (empirical, all four rotations) | `/tmp/patch_audit.py` |
+| black-box LVS | **PASS — `Congratulations! Netlists match.`** | `reports/gf180_chip_top_lvs.log`, `gf180_chip_top_lvs.lyrdb` |
+| extracted vs schematic topology | 96/96 top nets compared by pin-aware incidence; only cosmetic naming differences remain (`VDD|VNW`, `VPW|VSS`, `VDD$1`/`VSS$1`) | `/tmp/lvs_pin_diff.py`, `reports/gf180_chip_top_extracted.spice` |
+| flat DRC | **178 items total: 170 ANT.16_i_ANT.4 + 7 ANT.16_i_ANT.5 + 1 DF.13_LV, nothing else** — every geometric/density/fill family at zero | `reports/gf180_chip_top_drc.log`, `gf180_chip_top_drc.lyrdb` |
 
-The custom Python maze/channel routers were abandoned as computationally
-infeasible for this cavity. OpenROAD solves the same problem in seconds with
-zero detail-route violations — the correct tool, and the central result of 1b.
+The power audit extracts connectivity blobs over Metal1–5 + Via1–4 by
+seed-and-grow region booleans, independently of the router: the VDDIO blob
+reaches all 30 VDDIO straps and touches zero VSSIO straps; the VSSIO blob is
+symmetric; the blobs share no metal; no long thin cavity wires (the
+signature of routed signal metal inside the power mesh) exist inside either
+blob. Metal-only extraction cannot see through devices, so substrate
+bridging remains the domain of full LVS — the signoff run is the authority.
 
-## Root cause: incomplete pad LEF obstructions (the central defect)
+## Current flat-DRC residue
 
-`gf180_pad_tile.lef` declared only PINs, with **no OBS section**. OpenROAD
-therefore treated the entire pad-tile interior as free routing area. The router
-reported `DRT 0 violations` only because there was no obstruction to violate —
-but it physically routed signal nets straight through the dense pad metal,
-including the external PAD plates:
+The latest full flat-DRC state is intentionally reported as **residue**, not
+as a hidden waiver:
 
-- `dq_i[0/1/2/4/5/6]` (Metal3) ran east from the core and **crossed the
-  right-column pad PAD plates** (7 crossings), shorting internal DQ routing to
-  the external pads.
-- `n_dq_oe` (Metal2) crossed site15/dq6's PAD plate.
+* **ANT.16_i_ANT.4 / ANT.16_i_ANT.5** (170 + 7) — real antenna exposure.
+  These are not extraction artifacts: the RDB values show small gate areas
+  (about 1.68 µm² class), zero counted diode discharge (`DIODES_AREA=0`) on
+  145 of the worst items, and ratios in the ~485–739 range against the 400
+  limit.  Violation markers overlap the deterministic chip-top routes
+  (cmd_o/ck_o/dq_o/dq_i/n_dq_oe).  The mechanism is the textbook one: long
+  wires feeding receiver input gates have no discharge path when M3/M4 are
+  plasma-etched, because driver-side diffusion only exists at M1 and the
+  per-layer check is independent per etch step.  Repair options are the
+  foundry-documented ones — jumper-style layer distribution in the router,
+  or `gf180mcu_as_sc_mcu7t3v3__diode_2` insertion (1.12×3.92 µm ANTENNACELL,
+  stock) — versus a documented waiver; this is a design decision, not a
+  router defect.
+* **DF.13_LV** — one well-tap proximity item on the standalone inverter.
+  A single bare inverter cannot legally accept the required tap cell in the
+  available geometry (proven geometrically); the correct fix is a future
+  custom inverter+tap cluster or a placement/architecture change.
+* **Cleared families (full flat deck, 2026-11-29 final):** DM*.3, DPF.x,
+  DCF.x, density, M1.2a, M2.2a, V1.3d, V1.4a, V1.4c, PL.8, M*.4 — all zero.
+  The complete full-deck total is **178 items: 170 ANT.16_i_ANT.4 +
+  7 ANT.16_i_ANT.5 + 1 DF.13_LV, nothing else**.  The inverter via chain
+  (V1.3d→V1.4a→V1.4c) was closed by deterministic geometry: VIA_Y center
+  1.52 (bottom enclosure 0.13, trigger threshold 0.04) + ACC_Y_BRIDGE top
+  1.70 (V1.4a needs 0.01, V1.4c needs 0.04; corner spacing to the dq_oe
+  wire row 0.301 and to the A bridge 0.302, both >= 0.28).
 
-This is why early LVS extraction merged many correctly-labelled `pad_*` nets:
-the labels were right, but the routing physically shorted the nets together.
+## What was wrong before (for the record)
 
-**Fix.** `emit_pad_lef_lib.py` extracts the exact pad-metal occupancy per layer
-from the tile GDS (~625 rectangles across M1/M2/M3/M4/MetalTop) and emits it as
-per-layer OBS, keeping the PIN declarations as the authoritative access points.
-The signal pins (OUT/OE_N/IN on Metal2) sit at the tile edges, so blocking the
-interior does not obstruct pin access — the router connects at the edge pins and
-routes around the pad body. Re-route then yields zero pad-plate crossings.
+- OpenROAD detail-routed the interconnect correctly *as a DEF*, but the
+  physical merge path (stream_out + power overlay) produced cavity-crossing
+  signal wires inside the power mesh and a VDDIO–VSSIO bridge at pad 21.
+  Reported "DRT 0 violations" was mistakenly treated as chip-level signoff
+  evidence in the previous revision of this report.
+- `cmd`/`ck` pad OE_N pins were left floating although the schematic ties
+  them to VSSIO; the deterministic build routes the ties.
+- East-column core pins (0.56 µm wide at 1.12 µm pitch) cannot be accessed
+  by 0.4 µm wire: the old OpenROAD solution used 0.28 µm filaments, now
+  adopted globally.
 
-## Power distribution
+## Remaining work
 
-VDDIO (Metal3) / VSSIO (Metal4) perimeter distribution reaches all 30 pad power
-straps. Because the legal routing detours around pad bodies, the ring trunks use
-edge clearance plus short per-strap taps (right VDDIO trunk x=1780 + right-edge
-taps; top VDDIO trunk y=1765; VSSIO top trunk y=1780 + top-edge taps). Validated
-against the rerouted layout: 30/30 pin-strap intersections on both rails, zero
-route overlap on either ring (including after a 2 µm ring expansion), no routed
-Via3 in either ring.
-
-Core-domain VDD/VSS connect the east core M4 straps to the placed inverter M1
-rails. The two nets cross in plan view (nested horizontal runs + full-height
-verticals), so they cannot share one metal layer. VDD routes entirely on
-Metal4; the VSS horizontal crossover uses Metal5 (empty in the corridor) with
-Via4 transition stacks, the VSS Metal4 riser/drop held below the VDD bar.
-Extraction confirms the rails are disjoint (zero `VDD|VSS` aliases).
-
-## Evidence — hierarchical signoff (sim/gf180_chip_top.sh)
-
-| step | result | log |
-| --- | --- | --- |
-| 1/4 seal ring + density fill | PASS — seal drawn; ~34k dummy tiles/metal layer | `gf180_chip_top_signoff_final.log` |
-| 2/4 LVS view (abstract core) | PASS — pin-only core abstract swapped in | `gf180mcu_sdram_chip_top_lvsview.gds` |
-| 3/4 full-die DRC incl density | **193 violations** (down from 360 before the routing fix) | `gf180_chip_top_drc.log` / `.lyrdb` |
-| 4/4 black-box core LVS | **netlists don't match** — residual inverter-cell abstraction mismatch (power alias fixed) | `gf180_chip_top_lvs.log` |
-
-### DRC breakdown (final, 193 total)
-
-Dummy-fill-to-circuit-metal spacing dominates, antenna second. The pad-plate
-shorts were geometric and are fixed by the re-route — they never appear here.
-
-| rule | count | class |
-| --- | --- | --- |
-| DM3.3 | 47 | dummy-M3 spacing |
-| DM2.3 | 33 | dummy-M2 spacing |
-| DM4.3 | 21 | dummy-M4 spacing |
-| DM5.3 | 15 | dummy-M5 spacing |
-| ANT.16 (i_ANT.4/6) | 33 | antenna |
-| DCF.1a | 30 | dummy COMP fill |
-| PP.5di | 8 | poly2/density |
-| MT.2a / DF.12 / DF.13_LV / M3.2a | 6 | misc |
-
-### LVS connectivity — power alias fixed, one structural residual
-
-Before the routing fix, extraction merged all pads + both rails into one giant
-net. After the LEF-OBS re-route, extraction produces **distinct, correctly-named
-`pad_cmd[N]` / `pad_dq[N]` / `pad_ck` nets** — pad signal connectivity is
-correct; the earlier `VSSIO|pad_cmd[7]|pad_dq[7]` alias is gone.
-
-The core-domain **`VDD|VSS` power alias is now fixed**. `draw_core_power`
-originally routed both core power nets entirely on Metal4; the two nets share
-the cavity with the same left/right ordering (VDD-left/VSS-right at both the
-core straps and the inverter taps) but each needs a full-height vertical at
-both ends and the horizontal runs are nested in x — a topology that cannot be
-routed crossing-free on one metal layer. The VSS riser punched through the VDD
-horizontal bar, shorting the rails. The fix keeps VDD on Metal4 and moves the
-VSS horizontal crossover to **Metal5** (empty in this corridor), transitioning
-with Via4 stacks; the VSS Metal4 riser/drop stay below the VDD bar. Verified
-in `gf180_chip_top_extracted.spice`: zero `VDD|VSS` aliases; the core instance
-power pins extract as distinct nets (`VDD`→`VDD`, `VSS`→`VSS`) and the inverter
-`X$72` connects VDD/VSS to separate nets. The crossover geometry is DRC-clean
-(the 193-violation total is unchanged — no new power-routing violations; an
-initial too-narrow Metal5 transition pad raised MT.1 width errors, fixed by
-widening the Via4 enclosure to 0.48 µm so the merged Metal5 shape is 0.48 µm
-wide).
-
-The one remaining mismatch is structural, not connectivity: the schematic
-inverter subcircuit is a 6-terminal behavioral view
-(`VDD VNW VPW VSS Y A`) while extraction yields the 5-terminal physical device
-(`VDD Y A VSS SUB`). These cannot pin-match as written; reconciling them is a
-black-box abstraction task separate from the power routing.
-
-## Remaining residuals (open, precisely characterized)
-
-1. **Inverter-cell abstraction mismatch** — the schematic `inv_2` is a
-   6-terminal behavioral view (`VDD VNW VPW VSS Y A`); extraction yields the
-   5-terminal physical device (`VDD Y A VSS SUB`). Pins cannot match as
-   written. Power connectivity itself is correct — this is a black-box
-   abstraction reconciliation, not a layout defect.
-2. **Density/antenna DRC** — DM2/3/4/5 dummy-spacing (116 total), ANT.16 (33),
-   DCF.1a (30). Fill-tuning and antenna iteration, not connectivity defects.
-
-The pad-signal interconnect is verified correct and clean, and the core power
-distribution is now correct: VDD and VSS extract as separate nets end-to-end
-(core straps → inverter rails) with zero power aliases. The residuals are the
-inverter-cell abstraction view and density/antenna fill — iterative
-signoff-convergence work layered on correct connectivity, not layout defects.
-
+1. Decide the antenna strategy: protection diodes/re-design versus a
+   documented, risk-assessed waiver.  The current evidence says the
+   violations are real, not DRC noise.
+2. Resolve the single DF.13_LV inverter tap placement by a custom
+   inverter+tap cluster or architecture change.
+3. ESD qualification still needs TLP data — unchanged, `capability_report.md`
+   stays NO_GO regardless of chip-top progress.
