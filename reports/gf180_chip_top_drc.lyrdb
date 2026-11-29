@@ -5,22 +5,6 @@
  <generator>drc: script='gf180mcu.drc'</generator>
  <top-cell>gf180mcu_sdram_chip_top</top-cell>
  <tags>
-  <tag>
-   <name>GATE_AREA</name>
-   <description/>
-  </tag>
-  <tag>
-   <name>RATIO</name>
-   <description/>
-  </tag>
-  <tag>
-   <name>ANT_PERIMETER</name>
-   <description/>
-  </tag>
-  <tag>
-   <name>DIODES_AREA</name>
-   <description/>
-  </tag>
  </tags>
  <categories>
   <category>
@@ -4734,53 +4718,5 @@
   </cell>
  </cells>
  <items>
-  <item>
-   <tags/>
-   <category>'ANT.16_i_ANT.4'</category>
-   <cell>gf180mcu_sdram_chip_top</cell>
-   <visited>false</visited>
-   <multiplicity>1</multiplicity>
-   <comment/>
-   <image/>
-   <values>
-    <value>polygon: (710.675,928.675;710.675,929.865;699.585,929.865;699.585,930.425;709.425,930.425;709.425,930.575;709.825,930.575;709.825,930.425;710.675,930.425;710.675,930.575;711.075,930.575;711.075,930.425;763.545,930.425;763.545,930.285;771.575,930.285;771.575,930.005;763.545,930.005;763.545,929.865;711.075,929.865;711.075,929.075;764.425,929.075;764.425,929.325;826.925,929.325;826.925,929.825;828.425,929.825;828.425,930.575;840.175,930.575;840.175,930.825;903.075,930.825;903.075,930.575;937.675,930.575;937.675,931.825;941.575,931.825;941.575,930.575;1009.425,930.575;1009.425,932.075;1014.825,932.075;1014.825,931.675;1009.825,931.675;1009.825,930.175;941.175,930.175;941.175,931.425;938.075,931.425;938.075,930.175;902.675,930.175;902.675,930.425;840.575,930.425;840.575,930.175;828.825,930.175;828.825,929.425;827.325,929.425;827.325,928.925;764.825,928.925;764.825,928.675)</value>
-    <value>[#GATE_AREA] float: 0.6664</value>
-    <value>[#RATIO] float: 621.988595438</value>
-    <value>[#ANT_PERIMETER] float: 414.4932</value>
-    <value>[#DIODES_AREA] float: 0</value>
-   </values>
-  </item>
-  <item>
-   <tags/>
-   <category>'ANT.16_i_ANT.4'</category>
-   <cell>gf180mcu_sdram_chip_top</cell>
-   <visited>false</visited>
-   <multiplicity>1</multiplicity>
-   <comment/>
-   <image/>
-   <values>
-    <value>polygon: (771.405,930.765;771.405,932.145;771.685,932.145;771.685,930.765)</value>
-    <value>[#GATE_AREA] float: 0.6664</value>
-    <value>[#RATIO] float: 621.988595438</value>
-    <value>[#ANT_PERIMETER] float: 414.4932</value>
-    <value>[#DIODES_AREA] float: 0</value>
-   </values>
-  </item>
-  <item>
-   <tags/>
-   <category>'ANT.16_i_ANT.4'</category>
-   <cell>gf180mcu_sdram_chip_top</cell>
-   <visited>false</visited>
-   <multiplicity>1</multiplicity>
-   <comment/>
-   <image/>
-   <values>
-    <value>polygon: (771.405,933.005;771.405,934.005;771.685,934.005;771.685,933.005)</value>
-    <value>[#GATE_AREA] float: 0.6664</value>
-    <value>[#RATIO] float: 621.988595438</value>
-    <value>[#ANT_PERIMETER] float: 414.4932</value>
-    <value>[#DIODES_AREA] float: 0</value>
-   </values>
-  </item>
  </items>
 </report-database>

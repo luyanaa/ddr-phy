@@ -4,11 +4,14 @@
 on a placement-only base, with the power overlay drawn afterwards from the
 same geometry source. Exact-geometry verification passes for all 62 routed
 nets, the black-box top-level LVS reports **`Congratulations! Netlists match.`**
-(re-verified after the final geometry fix, 2026-11-29 07:50),
-and an independent metal-connectivity power audit reports CLEAN — no
-power-domain bridging. Flat DRC is converged except for a small residue
-split into (a) real architecture-level antenna exposure and (b) one tap-cell
-geometry limitation; no fabricated “signoff” is claimed.**
+(re-verified on the final antenna-complete layout, 2026-11-29 11:52),
+an independent metal-connectivity power audit reports CLEAN — no
+power-domain bridging — and the full flat-DRC deck reports
+**`SUCCESS (0 violations)`**.  Antenna exposure was closed by quantitative
+component-aware insertion of 149 `ant_diode_tap` instances across all 40
+threatened signal nets.  No fabricated signoff is claimed: this is
+interconnect/DRC correctness, not ESD qualification (TLP still needed —
+`capability_report.md` stays NO_GO).**
 
 > **Correction notice.** The previous revision of this report claimed the
 > OpenROAD-routed interconnect was "verified clean" and that remaining
@@ -92,12 +95,15 @@ signature of routed signal metal inside the power mesh) exist inside either
 blob. Metal-only extraction cannot see through devices, so substrate
 bridging remains the domain of full LVS — the signoff run is the authority.
 
-## Current flat-DRC residue (2026-11-29, post antenna-diode insertion)
+## Flat-DRC status: CLEAN (2026-11-29, final)
 
-The full flat deck reports **3 items, all ANT.16_i_ANT.4, nothing else** —
-down from the 178-item baseline (170 ANT.4 + 7 ANT.5 + 1 DF.13_LV) of the
-pre-insertion chip.  Every other family — DF.13/DF.14, CUP.2, M1.2a, M2.2a,
-NW.2b, OFFGRID, the entire V1/V2/V3 via family, density — is exactly zero.
+The full flat deck reports **`DRC RESULT: SUCCESS (0 violations)`**
+(469 s run on the filled chip, 2026-11-29 11:52) — down from the 178-item
+baseline (170 ANT.4 + 7 ANT.5 + 1 DF.13_LV) of the pre-insertion chip.
+The independent power audit is CLEAN and top-level LVS reports
+`Congratulations! Netlists match.`  149 ant_diode_tap instances across
+40/40 signal nets; every net with a threat-carrying M3-etch component —
+including the pin-neck islands — is covered.
 
 ### Antenna repair: what was done and why it works
 
@@ -142,32 +148,45 @@ ANTENNACELL, positions across cavity/padring/core zones):
   previously placed diodes (1.45 µm bbox margin covering NW.2b=1.4), and
   same-net near-misses (M1.2a applies regardless of net).
 
-### The 3 remaining items — one island, honest residue
+### Closing the last island — what it actually took
 
-All 3 items share identical values (`per=414.5, ratio=622`) at
-(x772–857, y930–934): **one connectivity island** feeding input gates of
-the dq tile column.  It is a *pin-neck component*: its chip-level M3 wiring
-is a ~300×3 µm filament corridor hard against the core's west wall, yet it
-inherits the tile-internal M3 perimeter, so it violates at ratio 622 while
-being geometrically too dense to host even one 3.6×4.8 µm diode cluster
-(186/150 candidates rejected in a no-diode world — the corridor simply has
-no 4×5 µm hole).  This is **not** a placement-scanner deficiency; it is an
-architecture limitation:
+The final 3 items (all one island, per=414.5, ratio=622, x772-857 y930-934)
+were a pin-neck component: core-input victim gates whose M3-etch-time
+island includes long pin-access corridors *inside the black-boxed core
+abstract* plus a dense chip-level neck band (dq_i[5]/dq_i[7]).  The band
+x763-1012 y929-932 is inside the core bbox, densely interleaved; 150-186
+candidates were rejected in every sweep.  The failure was diagnosed
+factor-by-factor instead of by increasing scan effort:
 
-* the correct fix is **router-level antenna jumpering** — carry the last
-  few µm into receiver input pins on M4/M5 so the victim gates never sit
-  in an M3-etch island at all (the standard industry technique), or
-* a custom minimal-geometry ANTENNACELL (small n+/psub junction without
-  the stock cell's tall dual-junction layout), which needs its own
-  verification and is a design-change decision,
-* an M3 neck-strap merging the victim island into the protected trunk
-  island was implemented and **rejected**: the corridor admits no strap
-  either, and partial injections caused M2.2a/V2.1 regressions (code
-  retained, disabled, in `emit_chip_diodes.py`).
+* the empty-space analysis showed a clean vertical corridor x710-763
+  y905-925 feeding the band from below — candidate bboxes fit, trunk
+  paths fit, every occupancy check passed;
+* the ONE remaining blocker was the trunk crossing the cluster's own M1
+  power rails — dead floating metal inherited from row-abutment use,
+  electrically meaningless in free placement, yet treated as a hazard.
 
-Until one of those is decided, the residue is real plasma-charging exposure
-on one island affecting (at most) a few receiver gates of dq_i[5]/dq_i[7]
-and must not be silently waived.
+The fix: **strip the four VDD/VSS rail bars (and their labels) from the
+ant_diode_tap cluster construction**.  The rail-less v6 cluster passes
+the standalone comp deck with 0 violations (/tmp/antv6.lyrdb); with the
+hazards gone, neck-component placement validated immediately (8/8 test
+positions at the west-corridor anchor).  Final placement: 149 instances,
+40/40 nets, every threatened component at full quota — including
+comp(L384) 2/2 for dq_i[5] and comp(L492) 2/2 for dq_i[7], anchored in
+the west corridor (700.1/718.1/716.1, y905-925).
+
+Two infrastructure facts this exposed, kept for the record:
+
+* the neck band's top-level M3 wiring runs inside the core macro bbox —
+  legal, because the pin-only core abstract is hollow metal access; the
+  real core internals are black-boxed.  Antenna-wise this means the
+  island perimeter INCLUDES tile/core-internal access metal, which the
+  pickle cannot see; relief must come from inserted diodes, never from
+  assuming the black-boxed receivers' surroundings.
+* `area(nwell)` counts toward darea in the deck expression, but only when
+  the nwell is net-connected through a CONTACTED ntap; the cluster's tap
+  contacts are unconnected (DF rules need proximity, not connection), so
+  the measured darea is the pure junction diffusion — matching the
+  0.44 um2-per-instance calibration exactly.
 
 ### DF.13_LV inverter — resolved
 
@@ -199,8 +218,7 @@ now documented in `chip_geom.py` and the emitter header.
 
 ## Remaining work
 
-1. Close the last antenna island (3 items, dq tile pin-neck): decide
-   between router-level M4/M5 jumpering into receiver pins versus a custom
-   minimal ANTENNACELL.  Both are design decisions, not scanner tweaks.
-2. ESD qualification still needs TLP data — unchanged, `capability_report.md`
-   stays NO_GO regardless of chip-top progress.
+1. ESD qualification still needs TLP data — unchanged, `capability_report.md`
+   stays NO_GO regardless of chip-top progress.  Chip-top flat DRC is
+   clean and LVS-matched, but that is interconnect correctness, not ESD
+   robustness.

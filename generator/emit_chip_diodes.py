@@ -106,6 +106,17 @@ lib = pya.Layout()
 lib.read(LIB_GDS)
 if ly.cell(CLUSTER) is None:
     clu = ly.create_cell(CLUSTER)
+    def is_rail(inf, b):
+        # rails: wide short horizontal M1 bars (w>=1.1 um, h<=0.62 um) —
+        # row-abutment inheritance, floating dead metal in free placement.
+        # They serve no electrical purpose here and were the exact M1.2a
+        # hazard blocking bridge trunks across the whole cluster width;
+        # the rail-less v6 cluster passes the comp deck with 0 violations.
+        if inf.layer == 34 and inf.datatype in (0, 10):
+            if (b.right - b.left) >= 1.1 / dbu and (b.top - b.bottom) <= 0.62 / dbu:
+                return True
+        return False
+
     for srcname, dxoff in ((DIODE, 0.0), (TAP, TAP_SHIFT)):
         src = lib.cell(srcname)
         assert src is not None, "library cell missing: " + srcname
@@ -117,11 +128,17 @@ if ly.cell(CLUSTER) is None:
             tli = ly.layer(inf.layer, inf.datatype)
             for sh in src.shapes(li).each():
                 if sh.is_box():
+                    if is_rail(inf, sh.bbox()):
+                        continue
                     clu.shapes(tli).insert(sh.box.transformed(shift))
                 elif sh.is_polygon():
+                    if is_rail(inf, sh.bbox()):
+                        continue
                     clu.shapes(tli).insert(sh.polygon.transformed(shift))
                 elif sh.is_text():
                     t = sh.text
+                    if t.string in ("VDD", "VSS"):
+                        continue
                     clu.shapes(tli).insert(pya.Text(t.string, t.trans * shift))
 dc = ly.cell(CLUSTER)
 
@@ -404,9 +421,7 @@ def candidates(net):
 # target) but nothing else inside the cluster
 HAZARDS = []
 for hx0, hy0, hx1, hy1 in ((1.975, 0.30, 2.315, 1.38),   # tap strap lower
-                           (1.975, 2.235, 2.315, 3.62),  # tap strap upper
-                           (0.0, -0.30, 2.72, 0.30),     # VSS rails
-                           (0.0, 3.62, 2.72, 4.22)):     # VDD rails
+                           (1.975, 2.235, 2.315, 3.62)):  # tap strap upper
     HAZARDS.append((hx0 - 0.28, hy0 - 0.28, hx1 + 0.28, hy1 + 0.28))
 
 def hits_hazard(dx, dy, x0, y0, x1, y1):
@@ -550,13 +565,21 @@ def candidates_in(net, comp):
             horiz = (x1 - x0) > (y1 - y0)
             if horiz:
                 ym = qg((y0 + y1) / 2.0)
-                for dyoff in (-4.9, 4.9, -8.5, 8.5, -13.0, 13.0):
+                for dyoff in (-4.9, 4.9, -8.5, 8.5, -13.0, 13.0, -17.0, 17.0, -21.0, 21.0):
+                    # dense anchor sweep: every 2 um along the wire plus the
+                    # legacy fractional positions
+                    xpos = set()
                     for frac in (0.5, 0.3, 0.7, 0.15, 0.85):
-                        xa = qg(x0 + (x1 - x0) * frac)
-                        out.append((qg(xa - 0.5), qg(ym + dyoff), kind, xa, ym, None))
+                        xpos.add(qg(x0 + (x1 - x0) * frac))
+                    xa = qg(x0 + 1.0)
+                    while xa < x1 - 1.0:
+                        xpos.add(qg(xa))
+                        xa += 2.0
+                    for xaa in sorted(xpos):
+                        out.append((qg(xaa - 0.5), qg(ym + dyoff), kind, xaa, ym, None))
             else:
                 xm = qg((x0 + x1) / 2.0)
-                for dxoff in (-4.8, 4.8, -8.5, 8.5, -13.0, 13.0):
+                for dxoff in (-4.8, 4.8, -8.5, 8.5, -13.0, 13.0, -17.0, 17.0, -21.0, 21.0):
                     for frac in (0.5, 0.3, 0.7, 0.15, 0.85):
                         ya = qg(y0 + (y1 - y0) * frac)
                         out.append((qg(xm + dxoff), qg(ya - 2.0), kind, xm, ya, None))
