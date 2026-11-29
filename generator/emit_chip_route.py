@@ -41,9 +41,10 @@ CACHE = "/tmp/chiptop_obs.npz"
 TOP = "gf180mcu_sdram_chip_top"
 
 GRID = 0.25          # um
-WIDTH = 0.28         # min-width filaments: required by
-                     # the 1.12 um east-pin column
-                     # (0.28 + 0.28 fits exactly)
+WIDTH = 0.40         # wide enough to escape the narrow-metal
+                     # end-of-line via enclosure rules (< 0.34um wires
+                     # need 0.06um EOL enclosure per V*.3c/4b); 0.40 also
+                     # passes min-area 0.1444 for single-cell remnants
 HALF = WIDTH / 2.0
 SPACE = 0.30         # covers min 0.28 and wide-metal 0.3
 INFLATE = SPACE + HALF + GRID / 2.0   # 0.625 centerline exclusion
@@ -184,7 +185,7 @@ def build_obstacles():
         print("  %s: %d polygons rasterized, %.1f%% cells blocked" %
               (lname, n, 100.0 * boards[li_idx].mean()))
     packed = [np.packbits(b) for b in boards]
-    np.savez_compressed(CACHE, *packed)
+    np.savez_compressed(CACHE, *packed, fingerprint=cache_fingerprint())
     print("obstacle cache written:", CACHE)
     return boards
 
@@ -219,15 +220,37 @@ def clear_terminals(boards):
     return rects
 
 
+def cache_fingerprint():
+    """Fingerprint of everything the obstacle cache depends on: the base
+    GDS and the chip_geom/emitter code that defines overlay geometry.
+    Stale caches silently corrupted routing (2026-11-29: the cache
+    predated the overlay fixes and the router drove wires straight
+    through power pads)."""
+    import hashlib
+    h = hashlib.sha256()
+    for path in (BASE_GDS, os.path.abspath(__file__),
+                 os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                              "chip_geom.py")):
+        h.update(path.encode())
+        if os.path.exists(path):
+            st = os.stat(path)
+            h.update(str(st.st_mtime_ns).encode())
+            h.update(str(st.st_size).encode())
+    return h.hexdigest()[:32]
+
+
 def load_obstacles():
     if os.path.exists(CACHE):
         z = np.load(CACHE)
-        boards = []
-        for i in range(NL):
-            b = np.unpackbits(z["arr_%d" % i]).reshape(DIE_N, DIE_N)
-            boards.append(b.astype(bool))
-        print("obstacle cache loaded")
-        return boards
+        fp = z["fingerprint"].item() if "fingerprint" in z else None
+        if fp == cache_fingerprint():
+            boards = []
+            for i in range(NL):
+                b = np.unpackbits(z["arr_%d" % i]).reshape(DIE_N, DIE_N)
+                boards.append(b.astype(bool))
+            print("obstacle cache loaded (fingerprint match)")
+            return boards
+        print("obstacle cache STALE - rebuilding")
     return build_obstacles()
 
 
@@ -299,15 +322,16 @@ def terminals_for(net):
         for layer, x0, y0, x1, y1 in pins[cp]:
             _stub, end = pin_stub(layer, x0, y0, x1, y1)
             terms.append(end)
-    if net.get("inv") == "A":
-        terms.append(("Metal1", INV_X + 0.205, INV_Y + 1.590,
-                      INV_X + 0.775, INV_Y + 2.125))
-    if net.get("inv") == "Y":
-        for x0, y0, x1, y1 in ((1.005, 2.255, 1.235, 3.385),
-                               (1.005, 1.260, 1.350, 2.255),
-                               (1.005, 0.530, 1.235, 1.260)):
-            terms.append(("Metal1", INV_X + x0, INV_Y + y0,
-                          INV_X + x1, INV_Y + y1))
+    if net.get("inv") in ("A", "Y"):
+        # The escape pillars of the inverter access structure (Metal2):
+        # both ends protrude into open cavity, so the router can land
+        # anywhere on the pillar.  The pin-facing drops cannot be routed
+        # to directly (the pin bay is spacing-starved by construction);
+        # the fixed access structure bridges pin<->pillar, see
+        # chip_geom.inv_access_boxes().
+        side = net["inv"]
+        for x0, y0, x1, y1 in cg.inv_access_boxes()[side]:
+            terms.append(("Metal2", x0, y0, x1, y1))
     if net.get("tie") == "VSSIO":
         # connect to the pad's own VSSIO M4 strap
         pad = net["tile_terminals"][0][0]
@@ -615,42 +639,98 @@ def infl_g():
     return WIDTH / 2.0
 
 
+def window_around(rects, margin, bounds):
+    """Crop window (cells) covering the given um rects plus margin,
+    clipped to the bounds cell rect."""
+    x0 = min(r[1] for r in rects) - margin
+    y0 = min(r[2] for r in rects) - margin
+    x1 = max(r[3] for r in rects) + margin
+    y1 = max(r[4] for r in rects) + margin
+    bx0, by0, bx1, by1 = bounds
+    return (max(bx0, um2c(x0)), max(by0, um2c(y0)),
+            min(bx1, um2c(x1) + 1), min(by1, um2c(y1) + 1))
+
+
 def route_net(net, boards):
+    """Chained A* with PER-TERMINAL LOCAL WINDOWS.
+
+    Routing every terminal over the whole net-spanning window is the
+    structural cause of search exhaustion: a die-wide fanout net like
+    n_dq_oe yields a 7200x4028x3 grid in which the weighted search
+    wanders for tens of millions of pops before reaching the target
+    corner (proven 2026-11-29: 80M pops, no path, while a per-layer
+    connectivity analysis shows the target IS reachable locally).
+    Instead each terminal is connected inside a small window around
+    itself plus the nearest tree region, escalating the margin on
+    failure (150 -> 400 -> full-net window).  Paths are stored in the
+    NET-GLOBAL window frame so emission is unchanged.
+    """
     terms = terminals_for(net)
     if not terms:
         return None, "no terminals"
-    # multi-terminal: chain them — first terminal pair, then extend.
-    # v1 simplification: route between the two farthest terminals, then
-    # connect remaining terminals one at a time to the growing tree.
     order = order_terminals(terms)
-    cx0, cy0, cx1, cy1 = window_of(terms)
-    boards_win = [b[cy0:cy1, cx0:cx1].copy() for b in boards]
-    fk = foreign_terminal_blocks(net["name"], cx0, cy0, cx1, cy1)
-    eg = endcap_guard_blocks(net["name"], cx0, cy0, cx1, cy1)
+    gx0, gy0, gx1, gy1 = window_of(terms)          # net-global frame
+    gbounds = (gx0, gy0, gx1, gy1)
+    gboards = [b[gy0:gy1, gx0:gx1].copy() for b in boards]
+    gfk = foreign_terminal_blocks(net["name"], gx0, gy0, gx1, gy1)
+    geg = endcap_guard_blocks(net["name"], gx0, gy0, gx1, gy1)
     for li in range(NL):
-        boards_win[li] |= fk[li]
-        boards_win[li] |= eg[li]
-
-    # rasterize already-in-place same-net wires into a tree mask
-    tree_mask = [np.zeros_like(boards_win[0]) for _ in range(NL)]
+        gboards[li] |= gfk[li]
+        gboards[li] |= geg[li]
+    tree_mask = [np.zeros_like(gboards[0]) for _ in range(NL)]
+    tree_cells = []      # (layer, x, y) in NET-GLOBAL frame
     all_paths = []
-
     first = terms[order[0]]
+
     for seq, ti_idx in enumerate(order[1:], 1):
         tgt_terms = [terms[ti_idx]]
-        tmask = terminal_cells(tgt_terms, cx0, cy0, cx1, cy1)
-        if seq == 1:
-            smask = terminal_cells([first], cx0, cy0, cx1, cy1)
-        else:
-            smask = [m.copy() for m in tree_mask]
-            # seed from tree only; if tree empty fail
-        path, msg = astar(boards_win_with(boards_win, tree_mask),
-                          smask, tmask, cx0, cy0)
+        path = None
+        msg = "unrouted"
+        for margin in (150.0, 400.0, 1e9):
+            if margin > 1e8:
+                wx0, wy0, wx1, wy1 = gbounds
+            else:
+                rects = list(tgt_terms)
+                if tree_cells:
+                    tx = (tgt_terms[0][1] + tgt_terms[0][3]) / 2.0
+                    ty = (tgt_terms[0][2] + tgt_terms[0][4]) / 2.0
+                    tcc = (um2c(tx), um2c(ty))
+                    near = sorted(
+                        tree_cells,
+                        key=lambda c: abs(c[1] + gx0 - tcc[0]) +
+                        abs(c[2] + gy0 - tcc[1]))[:200]
+                    for l, x, y in near:
+                        ux = (x + gx0) * GRID
+                        uy = (y + gy0) * GRID
+                        rects.append((0, ux - 1, uy - 1, ux + 1, uy + 1))
+                elif seq == 1:
+                    rects.append(first)
+                wx0, wy0, wx1, wy1 = window_around(rects, margin, gbounds)
+            ox0, oy0 = wx0 - gx0, wy0 - gy0
+            ox1, oy1 = wx1 - gx0, wy1 - gy0
+            if ox1 <= ox0 or oy1 <= oy0:
+                continue
+            lboards = [b[oy0:oy1, ox0:ox1].copy() for b in gboards]
+            smask = [np.zeros_like(lboards[0]) for _ in range(NL)]
+            if seq == 1:
+                sm0 = terminal_cells([first], gx0, gy0, gx1, gy1)
+                for li in range(NL):
+                    smask[li] |= sm0[li][oy0:oy1, ox0:ox1]
+            else:
+                for li in range(NL):
+                    smask[li] |= tree_mask[li][oy0:oy1, ox0:ox1]
+            tm0 = terminal_cells(tgt_terms, gx0, gy0, gx1, gy1)
+            tmask = [m[oy0:oy1, ox0:ox1].copy() for m in tm0]
+            path, msg = astar(lboards, smask, tmask, ox0, oy0)
+            if path is not None:
+                path = [(l, x + ox0, y + oy0) for l, x, y in path]
+                break
         if path is None:
             return None, "terminal %d: %s" % (ti_idx, msg)
         merge_path_into_tree(path, tree_mask)
+        tree_cells.extend(path)
         all_paths.append(path)
-    return {"window": (cx0, cy0, cx1, cy1), "paths": all_paths,
+    return {"window": (gx0, gy0, gx1, gy1), "paths": all_paths,
             "terms": terms}, "ok"
 
 
@@ -692,6 +772,93 @@ def merge_path_into_tree(path, tree_mask):
 
 
 # ----------------------------------------------------------------------
+# Same-net notch filling
+# ----------------------------------------------------------------------
+def fill_same_net_notches(rec, shapes, q):
+    """Fill sub-minimum-spacing axial notches between same-net same-layer
+    rects, single pass with spatial binning.
+
+    DRC spacing rules apply within a net (they are polygon-notch rules).
+    An axial channel narrower than SPACE between two same-net walls cannot
+    legally contain foreign metal (it would violate spacing against both
+    walls), so filling the full channel with same-net metal neither
+    changes connectivity nor can introduce cross-net violations; it only
+    removes the notch.  Fills close their channels completely, so no
+    iteration is needed for the axial case.
+    """
+    by_layer = {}
+    for entry in rec:
+        gl, x0, y0, x1, y1 = entry
+        if gl in (35, 38, 40, 41):
+            continue
+        by_layer.setdefault(gl, []).append((x0, y0, x1, y1))
+    LNAME = {v: k for k, v in GDS_LAYER.items()}
+    BIN = 8.0
+    for gl, rects in by_layer.items():
+        if gl not in (34, 36, 42, 46, 81):
+            continue
+        lname = LNAME.get(gl)
+        if lname not in shapes:
+            continue
+        # spatial bins
+        bins = {}
+        for idx, (x0, y0, x1, y1) in enumerate(rects):
+            bx0 = int((x0 - SPACE) // BIN)
+            bx1 = int((x1 + SPACE) // BIN)
+            by0 = int((y0 - SPACE) // BIN)
+            by1 = int((y1 + SPACE) // BIN)
+            for bx in range(bx0, bx1 + 1):
+                for by in range(by0, by1 + 1):
+                    bins.setdefault((bx, by), []).append(idx)
+        fills = []
+        seen_pairs = set()
+        for members in bins.values():
+            for a_i in range(len(members)):
+                for b_i in range(a_i + 1, len(members)):
+                    i, j = members[a_i], members[b_i]
+                    key = (i, j) if i < j else (j, i)
+                    if key in seen_pairs:
+                        continue
+                    seen_pairs.add(key)
+                    ax0, ay0, ax1, ay1 = rects[i]
+                    bx0, by0, bx1, by1 = rects[j]
+                    ovx = min(ax1, bx1) - max(ax0, bx0)
+                    ovy = min(ay1, by1) - max(ay0, by0)
+                    gx = max(ax0, bx0) - min(ax1, bx1)
+                    gy = max(ay0, by0) - min(ay1, by1)
+                    if ovx > 1e-9 and 1e-9 < gy < SPACE - 1e-9:
+                        # vertical channel: fill x-overlap span between the
+                        # two facing horizontal edges
+                        if ay1 <= by0 + 1e-9:
+                            fy0, fy1 = ay1, by0
+                        else:
+                            fy0, fy1 = by1, ay0
+                        fx0 = max(ax0, bx0)
+                        fx1 = min(ax1, bx1)
+                        if fx1 - fx0 > 1e-9 and fy1 - fy0 > 1e-9:
+                            fills.append((fx0, fy0, fx1, fy1))
+                    elif ovy > 1e-9 and 1e-9 < gx < SPACE - 1e-9:
+                        if ax1 <= bx0 + 1e-9:
+                            fx0, fx1 = ax1, bx0
+                        else:
+                            fx0, fx1 = bx1, ax0
+                        fy0 = max(ay0, by0)
+                        fy1 = min(ay1, by1)
+                        if fx1 - fx0 > 1e-9 and fy1 - fy0 > 1e-9:
+                            fills.append((fx0, fy0, fx1, fy1))
+        seen = set()
+        for fx0, fy0, fx1, fy1 in fills:
+            key = (round(fx0, 4), round(fy0, 4), round(fx1, 4), round(fy1, 4))
+            if key in seen:
+                continue
+            seen.add(key)
+            shapes[lname].insert(pya.Box(
+                int(round(fx0 * q)), int(round(fy0 * q)),
+                int(round(fx1 * q)), int(round(fy1 * q))))
+            rec.append((gl, fx0, fy0, fx1, fy1))
+
+
+# ----------------------------------------------------------------------
 # Phase C: emission
 # ----------------------------------------------------------------------
 def emit_wires(top, net_results, dbu):
@@ -710,14 +877,15 @@ def emit_wires(top, net_results, dbu):
     for name, res in net_results.items():
         cx0, cy0, cx1, cy1 = res["window"]
         net_shapes = []
-        via_seen = {}
+        via_seen = {}   # (vname, vx, vy) -> center; exact-duplicate filter
         for path in res["paths"]:
             stats["segs"] += emit_path(path, cx0, cy0, shapes, vshapes,
                                        m1shapes, q, stats, net_shapes,
                                        via_seen)
         emit_pin_stubs(name, res, shapes, q, net_shapes)
-        emit_m1_drops(name, res, shapes, vshapes, m1shapes, q, stats,
-                      net_shapes)
+        emit_inv_access(name, res, shapes, vshapes, q, stats,
+                        net_shapes)
+        fill_same_net_notches(net_shapes, shapes, q)
         shapes_um[name] = net_shapes
     import pickle
     with open("/tmp/chiptop_routes.pkl", "wb") as f:
@@ -802,23 +970,20 @@ def emit_path(path, cx0, cy0, shapes, vshapes, m1shapes, q, stats,
             vname = {0: "Via2", 1: "Via3"}[ll]
             vx = int(round((cx - VIA / 2.0) * q))
             vy = int(round((cy - VIA / 2.0) * q))
+            vkey = (vname, vx, vy)
             if via_seen is not None:
-                via_seen.setdefault(vname, []).append((cx, cy))
+                if vkey in via_seen:
+                    continue
+                via_seen[vkey] = (cx, cy)
             vshapes[vname].insert(pya.Box(
                 vx, vy, vx + int(VIA * q), vy + int(VIA * q)))
             if rec is not None:
                 rec.append((GDS_LAYER[vname], vx / q, vy / q,
                             (vx + int(VIA * q)) / q, (vy + int(VIA * q)) / q))
-            for ml in (ll, ll + 1):
-                pad = int(round(HALF * q))
-                cxu = int(round(cx * q))
-                cyu = int(round(cy * q))
-                shapes[LAYERS[ml]].insert(pya.Box(
-                    cxu - pad, cyu - pad, cxu + pad, cyu + pad))
-                if rec is not None:
-                    rec.append((GDS_LAYER[LAYERS[ml]],
-                                (cxu - pad) / q, (cyu - pad) / q,
-                                (cxu + pad) / q, (cyu + pad) / q))
+            # no separate metal pads: wire width 0.40 already covers the
+            # via with >= 0.07um enclosure on every side (via 0.26 +
+            # 2x0.01 required), because the wire passes through the via
+            # center by construction.
             stats["vias"] += 1
     return nseg
 
@@ -844,48 +1009,43 @@ def emit_pin_stubs(name, res, shapes, q, rec):
         rec.append((GDS_LAYER[layer], sx0, sy0, sx1, sy1))
 
 
-def emit_m1_drops(name, res, shapes, vshapes, m1shapes, q, stats, rec):
-    """Drop Via1 + Metal1 patches for nets whose terminal is a Metal1
-    inverter pin.  The path targets Metal2 cells overlapping the pin;
-    the drop at the final path endpoint ties the pin up to the wire."""
-    m1_terms = [t for t in res["terms"] if t[0] == "Metal1"]
-    if not m1_terms:
+def emit_inv_access(name, res, shapes, vshapes, q, stats, rec):
+    """Emit the fixed inverter access structure for dq_oe / n_dq_oe.
+
+    Geometry is the single source of truth in chip_geom (ACC_*/VIA_*):
+    an L-shaped Metal2 pillar construction proven spacing-clean against
+    the power enc pads and across the A<->Y net boundary.  The Via1 is
+    enclosed by the M1 pin strip (>= 0.01 um) and by the M2 bridge
+    rectangle (>= 0.02 um).  No enclosure pads, no drop heuristics: the
+    structure is exact and static, so grid snapping is trivially
+    satisfied (all coordinates are 5 nm multiples).
+    """
+    # the net identity determines the side: dq_oe drives the inverter
+    # input A, n_dq_oe fans out from its output Y (chip_geom.NETS).
+    inv = {"dq_oe": "A", "n_dq_oe": "Y"}.get(name)
+    if inv is None:
         return
-    cx0, cy0, cx1, cy1 = res["window"]
-    for _l, x0, y0, x1, y1 in m1_terms:
-        pcx, pcy = (x0 + x1) / 2.0, (y0 + y1) / 2.0
-        # find nearest path endpoint (in um)
-        best = None
-        for path in res["paths"]:
-            for ep in (path[0], path[-1]):
-                ex = (ep[1] + cx0 + 0.5) * GRID
-                ey = (ep[2] + cy0 + 0.5) * GRID
-                d = abs(ex - pcx) + abs(ey - pcy)
-                if best is None or d < best[0]:
-                    best = (d, ex, ey)
-        if best is None:
-            continue
-        _, vx, vy = best
-        # patch: cover exactly the pin rect plus the via enclosure
-        # (0.13 via half + 0.01 enclosure = 0.14 around the via center).
-        # Wider patches would close the 0.23 um gap between the inverter's
-        # A and Y pins below the M1 minimum spacing.
-        px0 = min(x0, vx - HALF)
-        py0 = min(y0, vy - HALF)
-        px1 = max(x1, vx + HALF)
-        py1 = max(y1, vy + HALF)
-        bx0, by0 = int(round(px0 * q)), int(round(py0 * q))
-        bx1, by1 = int(round(px1 * q)), int(round(py1 * q))
-        m1shapes.insert(pya.Box(bx0, by0, bx1, by1))
-        rec.append((GDS_LAYER["Metal1"], px0, py0, px1, py1))
-        # via1 at the endpoint
-        vxx = int(round((vx - VIA / 2.0) * q))
-        vyy = int(round((vy - VIA / 2.0) * q))
-        vshapes["Via1"].insert(pya.Box(vxx, vyy, vxx + int(VIA * q),
-                                       vyy + int(VIA * q)))
-        rec.append((GDS_LAYER["Via1"], vx - VIA / 2.0, vy - VIA / 2.0,
-                    vx + VIA / 2.0, vy + VIA / 2.0))
-        stats["vias"] += 1
+    acc = cg.inv_access_boxes()[inv]
+    via = cg.VIA_A if inv == "A" else cg.VIA_Y
+    vx, vy = via[0] + INV_X, via[1] + INV_Y
+
+    # Via1 (0.26 square) at the exact center - already on the 5 nm grid.
+    vxx = int(round((vx - VIA / 2.0) * q))
+    vyy = int(round((vy - VIA / 2.0) * q))
+    vshapes["Via1"].insert(pya.Box(vxx, vyy, vxx + int(VIA * q),
+                                   vyy + int(VIA * q)))
+    rec.append((GDS_LAYER["Via1"], vx - VIA / 2.0, vy - VIA / 2.0,
+                vx + VIA / 2.0, vy + VIA / 2.0))
+    stats["vias"] += 1
+
+    m2sh = shapes["Metal2"]
+    for x0, y0, x1, y1 in acc:
+        bx0 = int(round(x0 * q))
+        by0 = int(round(y0 * q))
+        bx1 = int(round(x1 * q))
+        by1 = int(round(y1 * q))
+        m2sh.insert(pya.Box(bx0, by0, bx1, by1))
+        rec.append((GDS_LAYER["Metal2"], x0, y0, x1, y1))
 
 
 # ----------------------------------------------------------------------
@@ -893,23 +1053,63 @@ def emit_m1_drops(name, res, shapes, vshapes, m1shapes, q, stats, rec):
 # ----------------------------------------------------------------------
 def net_order():
     nets = cg.routed_nets()
+    # n_dq_oe must route BEFORE the tie nets: it is the hardest net on
+    # the die (8 strips on three edges fed from the inverter pillar deep
+    # inside the east pin-corridor gap), while the ties are short local
+    # hops that can use any leftover lane.  With ties first, 22 parallel
+    # M4 hop wires braid the ring corridor and the fanout tree dies in
+    # the maze - proven 2026-11-29: terminal 8 exhausted after 80M pops
+    # with ties routed first, while earlier runs without the extra ties
+    # completed in seconds.
     def key(n):
         if n["kind"] == "in":
             return 0
-        if n["kind"] == "tie":
-            return 1
         if n["name"] == "n_dq_oe":
-            return 2
+            return 1
         if n["name"] == "dq_oe":
+            return 2
+        if n["kind"] == "tie":
             return 4
         return 3
     return sorted(nets, key=key)
+
+
+def restamp_foreign_metal(boards):
+    """Re-block overlay power shapes and inverter access structures after
+    the blind terminal clear (which punches holes indiscriminately).
+    Power metal and foreign signal metal must stay blocked even inside a
+    terminal's reach halo - proven by the 2026-11-29 M2.2a violation where
+    a wire hugged the VSS enc square at 0.225 um.  Own-net terminal strips
+    are exempt per-net inside route_net via the existing terminal masks;
+    here we re-block conservatively (both pillars for all nets), which is
+    correct because a net never needs to route THROUGH its own pillar:
+    the pillar itself is the target, reached by touching its edge.
+    """
+    infl_um = np.ceil(INFLATE / GRID) * GRID + GRID / 2.0
+    # NOTE: inverter access pillars are deliberately NOT restamped here.
+    # They are signal terminals of the oe nets, and foreign_terminal_blocks()
+    # already blocks them per-net with correct inflation.  A global restamp
+    # walls the pillar bay even for the owner nets' manoeuvring space and
+    # the search cannot converge (proven 2026-11-29).
+    boxes = []
+    for lname, x0, y0, x1, y1 in cg.overlay_boxes():
+        boxes.append((lname, x0, y0, x1, y1))
+    for lname, x0, y0, x1, y1 in boxes:
+        if lname not in LAYERS:
+            continue
+        li = LAYERS.index(lname)
+        x0i = max(0, um2c(x0 - infl_um) - 1)
+        x1i = min(DIE_N, um2c(x1 + infl_um) + 2)
+        y0i = max(0, um2c(y0 - infl_um) - 1)
+        y1i = min(DIE_N, um2c(y1 + infl_um) + 2)
+        boards[li][y0i:y1i, x0i:x1i] = True
 
 
 def main():
     only = os.environ.get("ROUTE_ONLY")
     boards = load_obstacles()
     clear_terminals(boards)
+    restamp_foreign_metal(boards)
     results = {}
     fails = {}
     for net in net_order():

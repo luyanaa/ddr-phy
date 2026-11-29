@@ -75,8 +75,8 @@ def draw_overlay(top, ly):
     # via stacks for the core/inverter power overlay: inverter M1 taps and
     # the VSS M4<->M5 crossovers, matching overlay_boxes() geometry.
     inv_x, inv_y = cg.INV_X, cg.INV_Y
-    vdd_ix, vdd_iy = inv_x + 0.30, inv_y + 3.92
-    vss_ix, vss_iy = inv_x + 1.12, inv_y + 0.00
+    vdd_ix, vdd_iy = inv_x + cg.ENC_VDD_DX, inv_y + 3.92
+    vss_ix, vss_iy = inv_x + cg.ENC_VSS_DX, inv_y + 0.00
     core_x = cg.CORE_X
     vss_cx = core_x + 179.94
     vss_tr_y = 1047.5

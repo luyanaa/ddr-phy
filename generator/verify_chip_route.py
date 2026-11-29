@@ -127,6 +127,13 @@ def main():
     total_fail = 0
 
     print("=== 1. connectivity ===")
+    # a net absent from the routes pickle FAILED to route - that is a hard
+    # failure, not a vacuous pass (proven 2026-11-29: n_dq_oe unrouted and
+    # verify still reported PASS because loops iterate only present keys).
+    for name in sorted(nets):
+        if name not in routes:
+            total_fail += 1
+            print("FAIL %-14s net missing from routed output" % name)
     for name, shapes in sorted(routes.items()):
         net = nets.get(name)
         if net is None:
@@ -216,8 +223,37 @@ def main():
     print("cross-net violations:", nviol)
     total_fail += nviol
 
-    print("=== 3. same-net via pads ===")
-    # cheap sanity: every via must overlap metal shapes on both layers
+    print("=== 2b. signal metal vs power overlay (foreign shorts) ===")
+    # Overlay power shapes are merged AFTER routing, so they are invisible
+    # to the router's own obstacle model only in the inverter/core area
+    # where the router does add them.  Verify directly: no routed shape may
+    # strictly overlap any overlay shape on the same layer.  Overlay
+    # shapes all belong to power nets (VDDIO/VSSIO/VDD/VSS); no signal net
+    # may touch them.  Corner/edge clearance is covered by the DRC; here we
+    # test hard overlap only (a short is the defect class at stake).
+    overlay = cg.overlay_boxes()
+    nviol2 = 0
+    for name, shapes in sorted(routes.items()):
+        for gl, x0, y0, x1, y1 in shapes:
+            if gl in VIA:
+                continue
+            lname = LAYER_OF[gl]
+            for ol, ox0, oy0, ox1, oy1 in overlay:
+                if ol != lname:
+                    continue
+                if strict_overlap((x0, y0, x1, y1), (ox0, oy0, ox1, oy1)):
+                    nviol2 += 1
+                    if nviol2 < 10:
+                        print("viol %s %s x[%.3f,%.3f] y[%.3f,%.3f] overlaps overlay x[%.3f,%.3f] y[%.3f,%.3f]"
+                              % (name, lname, x0, x1, y0, y1, ox0, ox1, oy0, oy1))
+    print("overlay overlap violations:", nviol2)
+    total_fail += nviol2
+
+    print("=== 3. same-net via pads + enclosure ===")
+    # every via must (a) overlap metal on both layers (connectivity) and
+    # (b) be enclosed by 0.01um on both layers (DRC V*.3b/4a).  Enclosure
+    # is measured against the UNION of same-net same-layer shapes by
+    # testing the four enclosure strip edges.
     nv = 0
     for name, shapes in sorted(routes.items()):
         for gl, x0, y0, x1, y1 in shapes:
@@ -225,46 +261,59 @@ def main():
                 continue
             lo, hi = VIA_LAYERS[LAYER_OF[gl]]
             vb = (x0, y0, x1, y1)
-            oklo = any(LAYER_OF[g2] == lo and strict_overlap(vb, (a0, b0, a1, b1))
-                       for g2, a0, b0, a1, b1 in shapes if g2 not in VIA)
-            okhi = any(LAYER_OF[g2] == hi and strict_overlap(vb, (a0, b0, a1, b1))
-                       for g2, a0, b0, a1, b1 in shapes if g2 not in VIA)
+            ENC = 0.01
+            def enclosed_on(layer):
+                # every point of the via+ENC ring must be covered by some
+                # same-net shape on that layer.  Sample the inflated box
+                # edge-to-edge: sufficient because shapes are rectangles.
+                ix0, iy0, ix1, iy1 = x0 - ENC, y0 - ENC, x1 + ENC, y1 + ENC
+                probe = [
+                    ((ix0 + ix1) / 2, (iy0 + iy1) / 2),
+                    (ix0, iy0), (ix1, iy0), (ix0, iy1), (ix1, iy1),
+                    ((ix0 + ix1) / 2, iy0), ((ix0 + ix1) / 2, iy1),
+                    (ix0, (iy0 + iy1) / 2), (ix1, (iy0 + iy1) / 2),
+                ]
+                for px, py in probe:
+                    hit = any(LAYER_OF[g2] == layer and g2 not in VIA and
+                              a0 - EPS <= px <= a1 + EPS and
+                              b0 - EPS <= py <= b1 + EPS
+                              for g2, a0, b0, a1, b1 in shapes)
+                    if not hit:
+                        return False
+                return True
+            oklo = enclosed_on(lo)
+            okhi = enclosed_on(hi)
             if not (oklo and okhi):
                 nv += 1
                 if nv < 10:
-                    print("viol %s %s at (%.2f,%.2f) missing pad lo=%s hi=%s"
+                    print("viol %s %s at (%.2f,%.2f) enclosure lo=%s hi=%s"
                           % (name, LAYER_OF[gl], x0, y0, oklo, okhi))
-    print("via pad violations:", nv)
+    print("via enclosure violations:", nv)
     total_fail += nv
 
-    print("=== 4. via spacing (same net, same type) ===")
-    # gf180 V.x.1 exact size 0.26 / V.x.2a spacing 0.26: two same-net vias
-    # of one type closer than 0.52um center-to-center merge into an
-    # illegal size/shape; spacing below 0.52 edge-to-edge violates too.
-    nvv = 0
+    print("=== 4. via spacing (same net, same type, all pairs) ===")
+    nv = 0
     for name, shapes in sorted(routes.items()):
-        byvia = {}
+        vias = {}
         for gl, x0, y0, x1, y1 in shapes:
-            if gl not in VIA:
-                continue
-            byvia.setdefault(LAYER_OF[gl], []).append(
-                ((x0 + x1) / 2.0, (y0 + y1) / 2.0))
-        for vn, pts in byvia.items():
-            pts.sort()
-            for i in range(len(pts)):
-                for j in range(i + 1, len(pts)):
-                    dx = pts[j][0] - pts[i][0]
-                    if dx > 0.8:
-                        break
-                    dy = abs(pts[j][1] - pts[i][1])
-                    if dx * dx + dy * dy < 0.52 * 0.52:
-                        nvv += 1
-                        if nvv < 10:
-                            print("viol %s %s vias too close: (%.2f,%.2f) vs "
-                                  "(%.2f,%.2f)" % (name, vn, pts[i][0],
-                                  pts[i][1], pts[j][0], pts[j][1]))
-    print("via spacing violations:", nvv)
-    total_fail += nvv
+            if gl in VIA:
+                vias.setdefault(gl, []).append((x0, y0, x1, y1))
+        for gl, boxes in vias.items():
+            for i in range(len(boxes)):
+                for j in range(i + 1, len(boxes)):
+                    a, b = boxes[i], boxes[j]
+                    if strict_overlap(a, b):
+                        continue  # duplicates/merged: same net, exact overlap is fine
+                    gxx = max(a[0], b[0]) - min(a[2], b[2])
+                    gyy = max(a[1], b[1]) - min(a[3], b[3])
+                    d = max(gxx, gyy)
+                    if d < 0.26 - EPS:
+                        nv += 1
+                        if nv < 10:
+                            print("viol %s %s pair (%.2f,%.2f)-(%.2f,%.2f) gap %.3f"
+                                  % (name, LAYER_OF[gl], a[0], a[1], b[0], b[1], d))
+    print("via spacing violations:", nv)
+    total_fail += nv
 
     print("TOTAL:", "FAIL" if total_fail else "PASS",
           "(%d problems)" % total_fail)

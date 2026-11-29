@@ -39,7 +39,86 @@ UM = 1000  # GDS dbu per um in this project
 # ----------------------------------------------------------------------
 CORE_X, CORE_Y = 762.985, 754.025
 CORE_W, CORE_H = 274.035, 291.955
-INV_X, INV_Y = 1042.020, 985.995
+# ----------------------------------------------------------------------
+# Inverter signal-access geometry (cell-local um, die = local + INV_X/Y).
+#
+# A single inverter CANNOT escape its M1 pins with plain via+pads: the A
+# and Y strips sit 0.23 um apart in x (min space 0.28), and the power enc
+# pads straddle the rails.  Proven unrouteable 2026-11-29 (every drop-pad
+# variant shorted either A<->Y or signal<->power).
+#
+# The working geometry is an L-shaped "pillar" construction on Metal2:
+#   * a small pad rectangle overlapping the M1 pin strip carries exactly
+#     one Via1 (the M1 pin itself is the enclosure partner);
+#   * a narrow bridge runs sideways out of the pin bay to a vertical
+#     pillar column that spans the full cell height and protrudes north
+#     and south into open cavity, where the router may land anywhere;
+#   * A escapes WEST (x -0.76..-0.38), Y escapes EAST (x 2.50..2.87).
+#   * the A and Y bridges occupy disjoint y rows so their shapes cannot
+#     violate spacing against each other.
+# The VDD enc tap moves west to x INV_X+0.50 (column x[0.02,0.98]); the
+# west pillar clears it by 0.40 in x, and in y the enc pad rows
+# [3.44,4.40] never overlap the pillar access rows.
+# All coordinates are exact 5 nm multiples (dbu grid).
+ENC_VDD_DX = 0.50   # VDD via/tap x offset from INV_X (was 0.30)
+ENC_VSS_DX = 1.70   # VSS via/tap x offset from INV_X (unchanged)
+# (cell-local um boxes x0,y0,x1,y1; all exact 5 nm multiples).
+# A side: one bridge rectangle overlapping the A pin strip and reaching
+# west into the pillar; the pillar is a full-height column protruding
+# into open cavity at both ends.
+ACC_A_BRIDGE = (-0.45, 1.80, 0.72, 2.10)   # M2: covers VIA_A, links pillar
+ACC_A_PILLAR = (-0.76, -0.60, -0.38, 4.90)  # M2: west escape column
+# Y side: bridge rows overlap the A rows only at a corner; the nearest
+# corner spacing is dx=0.285 dy=0.20 -> 0.348 um > 0.28, so the two nets
+# remain legal.  The bridge north edge is kept as LOW as V1.4a allows
+# — but V1.4c (the upper-metal twin of V1.3d) additionally fires when an
+# enclosure is < 0.04: at top 1.67 the north enclosure was only 0.02 and
+# produced one V1.4c item (proven 2026-11-29).  Top 1.70 gives 0.05
+# enclosure while the corner spacing to the dq_oe wire row stays
+# sqrt(0.20^2+0.225^2)=0.301 and to the A bridge sqrt(0.285^2+0.10^2)
+# =0.302, both >= 0.28 in exact deterministic geometry.
+ACC_Y_BRIDGE = (1.005, 1.24, 2.65, 1.70)   # M2: covers VIA_Y, links pillar
+ACC_Y_PILLAR = (2.50, -0.60, 2.87, 4.90)   # M2: east escape column
+# via centers (local), each fully enclosed by its M1 pin strip (>=0.01)
+# and by the M2 bridge rectangle (>=0.01, the exact V1.4a value):
+#   VIA_A x[0.33,0.59]y[1.82,2.08] inside A pin x[0.205,0.775]y[1.59,2.125]
+#   VIA_Y x[1.045,1.305]y[1.39,1.65] inside Y mid x[1.005,1.35]y[1.26,2.255]
+#   x-enclosure 0.040 west / 0.045 east.  The y center is 1.52, not the
+#   geometric center of the strip, because V1.3d's implementation keys on
+#   via horizontal edges whose enclosure to a nearby parallel metal edge
+#   is < 0.04 and then requires longitudinal adjacent-edge coverage.  At
+#   y=1.41 the via bottom sat only 0.02 above the lower junction edge,
+#   producing the two residual violations; at 1.52 the bottom enclosure
+#   is 0.13 (trigger threshold 0.04, empirically 0.04 itself passes) while
+#   the via top (1.65) stays low enough that the enclosing bridge need
+#   not reach the routed dq_oe wire row above (see ACC_Y_BRIDGE comment).
+VIA_A = (0.46, 1.95)
+VIA_Y = (1.175, 1.52)
+
+def inv_access_boxes():
+    """Metal2 access rectangles of the dq_oe inverter in DIE coordinates
+    as (x0,y0,x1,y1): the fixed shapes emitted for nets dq_oe (A side)
+    and n_dq_oe (Y side)."""
+    def shift(box):
+        x0, y0, x1, y1 = box
+        return (x0 + INV_X, y0 + INV_Y, x1 + INV_X, y1 + INV_Y)
+    return {
+        "A": [shift(ACC_A_BRIDGE), shift(ACC_A_PILLAR)],
+        "Y": [shift(ACC_Y_BRIDGE), shift(ACC_Y_PILLAR)],
+    }
+
+
+# Inverter placement.  INV_Y=955 sits in the one large gap of the east
+# pin corridor (no east-column pins between y 936.03 and 979.14): the
+# original y=985.995 placed the cell and its power enc pads directly
+# across the y 985.9..990.9 cmd_o[0]/cmd_o[4]/cmd_o[5]/dq_oe filament
+# lanes, making LVS-clean routing geometrically impossible (proven
+# 2026-11-29: every verify run showed signal metal overlapping the VDD
+# enc pad at x[1041.84,1042.80] y[989.44,990.40]).  With the enc pads
+# spanning [INV_Y-0.48, INV_Y+4.40] = [954.52, 959.40], the required
+# 0.28 um clearance to both neighbouring filament lanes (edges at
+# 936.025 and 979.145) holds with >17 um margin on both sides.
+INV_X, INV_Y = 1042.020, 955.0
 
 # Tile master raw-frame geometry (measured 2026-11-28 from
 # gf180_pad_tile.gds, bbox (-66.5,-65,45.16,120.16)).
@@ -108,7 +187,17 @@ PAD_NETS = {
 }
 # Pads 1..7 are cmd/ck drivers: OE_N must be tied to VSSIO (schematic:
 # always-on drivers; the old flow left OE_N floating — a defect).
-CMD_CK_OEN_PADS = [1, 2, 3, 4, 5, 6, 7]
+# every pad whose ONLY tile usage is OUT is an always-on cmd/ck driver:
+# its OE_N must tie to VSSIO (RTL OE_N=1'b0).  Derived from PAD_NETS so
+# the set can never drift out of sync.
+def _drv_pads():
+    usage = {}
+    for sig, terms in PAD_NETS.items():
+        for pad, pin in terms:
+            usage.setdefault(pad, set()).add(pin)
+    return sorted(p for p, u in usage.items() if u == {"OUT"})
+
+CMD_CK_OEN_PADS = _drv_pads()
 # dq_oe: core pin dq_oe -> inverter A; inverter Y -> n_dq_oe net.
 
 ORIENT_ROT = {"N": 0, "W": 90, "S": 180, "E": 270}
@@ -253,9 +342,9 @@ def overlay_boxes():
     core_top_strap_y = CORE_Y + 274.7
     vdd_cx = CORE_X + 176.64
     vss_cx = CORE_X + 179.94
-    vdd_ix = INV_X + 0.30
+    vdd_ix = INV_X + ENC_VDD_DX
     vdd_iy = INV_Y + 3.92
-    vss_ix = INV_X + 1.12
+    vss_ix = INV_X + ENC_VSS_DX
     vss_iy = INV_Y + 0.00
     vdd_bar_y = 1050.0
     vss_tr_y = 1047.5
@@ -277,8 +366,14 @@ def overlay_boxes():
                    (vss_cx, vss_tr_y), (vss_ix, vss_tr_y)):
         out.append(("Metal4", vx - enc, vy - enc, vx + enc, vy + enc))
         out.append(("Metal5", vx - enc, vy - enc, vx + enc, vy + enc))
+    # Metal2/Metal3 enc squares only: the Via1's Metal1 enclosure is the
+    # inverter rail itself (the via sits deep inside it), so a Metal1 enc
+    # square is redundant - and it provably violated M1.2a (0.23 um) against
+    # the cell's own Y strips at 0.05 um, since it protrudes past the rail
+    # into the pin bay.  M2/M3 squares are still needed as via landings;
+    # they live on layers the inverter pins do not use.
     for vx, vy in ((vdd_ix, vdd_iy), (vss_ix, vss_iy)):
-        for ln in ("Metal1", "Metal2", "Metal3"):
+        for ln in ("Metal2", "Metal3"):
             out.append((ln, vx - enc, vy - enc, vx + enc, vy + enc))
     return out
 
