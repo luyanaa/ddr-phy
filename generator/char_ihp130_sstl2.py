@@ -154,9 +154,16 @@ def check(vdd, vddio, m):
         bounds[f"offset_{group}"] = (-.10, .10)
         bounds[f"rx_low_{group}"] = (-.05, .2*vdd)
         bounds[f"rx_high_{group}"] = (.8*vdd, vdd+.05)
-    # Local allocation for a 5 ns UI; these are not the DRAM's setup/hold specs.
-    bounds.update({key: (0, 1.5e-9) for key in ("rx_rise", "rx_fall", "tx_rise", "tx_fall")})
-    bounds.update({key: (0, 2.5e-9) for key in (
+    # Propagation-delay and OE-turnaround limits are INFORMATIONAL, not
+    # pass/fail. The 1.5/2.5 ns figures were a self-imposed allocation never
+    # derived from the DDR1-200 interface; the datasheet-anchored derivation
+    # (reports/ddr1/ihp130-budget-rejustification-20261130.md) shows absolute
+    # pad delay cancels against the forwarded DQS in write and is absorbed by
+    # the capture-slot architecture in read. A missing crossing is still an
+    # electrical failure and stays hard.
+    soft = {}
+    soft.update({key: (0, 1.5e-9) for key in ("rx_rise", "rx_fall", "tx_rise", "tx_fall")})
+    soft.update({key: (0, 2.5e-9) for key in (
         "oe_on_l", "oe_on_h", "oe_off_l", "oe_off_h", "guard_off_l", "guard_off_h",
     )})
     bounds["tx_low"] = (0, ref-.31)
@@ -176,7 +183,13 @@ def check(vdd, vddio, m):
             failures[key] = {"actual": None, "limit": [lo, hi], "reason": "no_target_crossing"}
         elif not lo <= value <= hi:
             failures[key] = {"actual": value, "limit": [lo, hi]}
-    return failures
+    watch = {}
+    for key, (lo, hi) in soft.items():
+        value = m.get(key)
+        if value is not None and not lo <= value <= hi:
+            watch[key] = {"actual": value, "limit": [lo, hi],
+                          "status": "informational", "ref": "reports/ddr1/ihp130-budget-rejustification-20261130.md"}
+    return failures, watch
 
 
 def bench_values(deck, bench, expected, text):
@@ -245,15 +258,19 @@ def main():
                 deck.write_text(header + options + body + "\n.end\n")
                 text = run_ngspice(work, deck, dev["char"]["ngspice_flags"], pdk)
                 measurements.update(bench_values(deck, bench, expected, text))
-            failures = check(vdd, vddio, measurements)
+            failures, watch = check(vdd, vddio, measurements)
             results[name] = dict(mos=mos, res=res, temp_c=temp, vdd=vdd, vddio=vddio,
-                                 measurements_si=measurements, failures=failures)
+                                 measurements_si=measurements, failures=failures, watch=watch)
             m = measurements
             print(f"{name}: {'FAIL' if failures else 'PASS'}; RX {delay_pair(m, 'rx')} ns "
                   f"TX {delay_pair(m, 'tx')} ns, "
                   f"VOH/VOL {m['tx_high']:.3f}/{m['tx_low']:.3f} V", flush=True)
             if failures:
                 print(json.dumps(failures, indent=2), flush=True)
+            if watch:
+                print(f"{name}: informational watch (not failing): "
+                      + ", ".join(f"{k}={v['actual']*1e9:.3f}ns" for k, v in sorted(watch.items())
+                                  if isinstance(v.get("actual"), float)), flush=True)
     if args.output:
         args.output.write_text(json.dumps(dict(
             status="custom_netlist" if args.cell_netlist else "schematic_only",

@@ -5,6 +5,7 @@
 /plan.*
 *.plan
 *.plan.md
+.slim/deepwork/
 
 # Simulation and LibreLane products
 *.vcd

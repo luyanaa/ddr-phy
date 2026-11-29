@@ -24,18 +24,21 @@ CONTRACT_VERSION = 1
 # These are the only geometry controls exposed by this bounded search.  Keep
 # exact device identity and unsearched parameters here so source drift fails
 # closed instead of silently tuning a different element.
+# Baselines track the PEX-converged golden netlist (2026-11-30 rewiring
+# closure, reports/ddr1/ihp130-pex-rewire-closure-20261130.md): XRDRIVER
+# w=16u l=0.3u, XRBIAS l=8u. The search then perturbs around that point.
 DEVICE_MAPPINGS = {
     "xrdriver_w_um": {
         "prefix": "XRDRIVER DRIVER PAD VSSIO rppd w=",
-        "suffix": " l=0.6u",
-        "default_token": "8u",
-        "default_value": 8,
+        "suffix": " l=0.3u",
+        "default_token": "16u",
+        "default_value": 16,
     },
     "xrbias_l_um": {
         "prefix": "XRBIAS VDDIO BIAS VSSIO rhigh w=1.2u l=",
         "suffix": "",
-        "default_token": "13u",
-        "default_value": 13,
+        "default_token": "8u",
+        "default_value": 8,
     },
 }
 

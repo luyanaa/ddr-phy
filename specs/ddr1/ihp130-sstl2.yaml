@@ -14,15 +14,15 @@ search:
   # The baseline is explicitly included and evaluated first.
   knobs:
     - id: xrdriver_w_um
-      default: 8
-      values: [8, 12]
+      default: 16
+      values: [8, 16, 24]
       unit: um
-      description: XRDRIVER rppd total width
+      description: XRDRIVER rppd total width (baseline 16u is the 2026-11-30 PEX-converged value)
     - id: xrbias_l_um
-      default: 13
-      values: [13, 10]
+      default: 8
+      values: [8, 13]
       unit: um
-      description: XRBIAS rhigh length
+      description: XRBIAS rhigh length (baseline 8u is the 2026-11-30 PEX-converged value)
   development:
     - id: tt_vtt_0mv
       case: tt

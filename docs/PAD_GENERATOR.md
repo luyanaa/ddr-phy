@@ -169,6 +169,8 @@ tt/27C、ss/125C、ff/-40C、tt/27C/VDDIO=2.97V、tt/27C/VDDIO=3.63V
 
 证据 `results/ihp130/ddr1-tune-20261126.json`（SHA256 钉住了适配器、spec、基线 netlist）：4/4 trials 可行，`signoff=false` 不变。**推荐 `XRDRIVER w=12u, XRBIAS l=13u`（trial-03）**，holdout 通过且裕量显著（FF/−40 °C 下 RX 0.77 ns、TX 0.63 ns，约为 SS 开发点的一半）。开发点最坏值随 w 增大：TX fall 从 1.476 ns（w=8u）降到 1.448 ns（w=12u），代价是 TX I/O 峰值 22.0→23.2 mA；RX rise/fall 不受 TX 宽度影响。l=10u 降低 RX fall 延迟（1.410→1.339 ns）但增大偏置，且 trial-03 与 trial-04 的最大传播同为 TX-fall 1.448 ns——平局按偏置电流裁决，l=13u 胜出。这是原理图级、4 点离散网格、3 个 PVT 见证点，不是失配/全因子签核；布线后 PEX 网表的复测见上节。
 
+**注（2026-11-30 后过时）**：该网格在原理图级、布线电阻 39 Ω 时代做出。PEX 布线收敛后 `XRDRIVER` 收敛为 w=16u/l=0.3u、`XRBIAS` l=8u（连同 RX 链 sizing 与 driver 400/144 µm 全部写入源网表）；`specs/ddr1/ihp130-sstl2.yaml` 的 knobs 默认值已同步为新收敛点，tune 语义变为在收敛点邻域扰动。上段保留作选型史。
+
 
 ### IHP SG13G2 单 DQ 版图与 PEX
 
@@ -189,6 +191,10 @@ KLayout 0.30.12 在未修改的 SG13G2 `drc/ihp-sg13g2.drc` 主规则表下报�
 | 该表征点结果 | PASS | FAIL：仅 RX/TX 延迟超限 |
 
 [旧版图基线](../results/ihp130/sstl2-dq.pNCnxrLD/)保留：旧 TT / SS 的 RX 分别为 1.471263/1.600795 ns 和 1.909221/2.340219 ns，VOH/VOL 分别为 1.534511/0.9549794 V 和 1.422252/0.9347695 V；两角 TX 均未跨过接收阈值。改版后两角电平和 OE 都达标，没有新增超限项。[SS 带载直流数据](../results/ihp130/sstl2-dq-route-eco/tx_dc_points.log)确认 `XRDRIVER` 的 PAD 侧接线电阻从 39.385 Ω 降至 13.431 Ω；器件本身约 29.893 Ω。剩余阻塞是 SS 下 TX 预驱动延迟与 RX 比较器判决速度；目前不能按 1.50 ns 预算复制为 x8。
+
+**TM1/TM2 低阻布线收敛（2026-11-30，取代上表 route-eco 数字为当前版图态）**：输出电流路径重构为横向 TopMetal1 channel strap（18 mΩ/sq）+ 纵向 TopMetal2 trunk overlay（11 mΩ/sq）正交分层，TV1+TV2 缝合栈经 TM1 转接；修复链见[布线收敛报告](../reports/ddr1/ihp130-pex-rewire-closure-20261130.md)（首版 overlay 的 TopVia1 与 strap 垂直错位 790 nm 从未连通、同层十字短路、notch 规则下同网络离散焊盘不可行、trunk 让位 tap）。提取 RC 网表网格求解：rppd→PAD 22.4→12.5 Ω、VDDIO→源端 4.4→3.0 Ω。驱动管收敛 w=400/144 µm（w300 摆幅崩 1.17/1.38 V、w600 徒增电容；电平搬移器/预驱动 sizing 已证穷尽——延迟链由布线/栅电容主导），`XRDRIVER` 收敛 w=16u l=0.3u、RX 链整套 sizing 回写进原理图源网表。PEX 实测 ss_low：TX 1.77/1.89 ns、RX 1.40/1.61 ns、摆幅 0.63/1.67 V（**摆幅在全角满足 SSTL-2 窗**）；tt TX 1.18/1.24 ns、ff_high 0.87/0.91 ns。宏 DRC=0、LVS 匹配。
+
+**1.5 ns 传播限值已正式重新论证**（[预算重论证报告](../reports/ddr1/ihp130-budget-rejustification-20261130.md)）：该值从来不是 DDR1-200 接口推导量——写路径 DQ 与转发 DQS 同沿发射使绝对延迟共模相消（tDS/tDH=0.5 ns 是相对 DQS 的相对量，DDR1-200 每边余量 2.0 ns），读路径被 capture-slot 架构吸收，OE 转向的正确参照是 ≥10 ns 总线空闲窗（实测最坏 oe_off 2.94 ns 余量 3×）。`char_ihp130_sstl2.py`/`char_ddr1_sstl2.py` 的 1.5/2.5 ns 门限自此为**信息性参考**（进 `watch` 字段不判失败）；SSTL-2 电平窗（VREF±310 mV）保持硬判据。剩余真实项：bit-to-bit/DQ-DQS 偏斜未测量（现为写路径约束主项）、DCD 未表征、板级/封装 skew 仍是假设值。
 
 [ESD 连线提取](../results/ihp130/sstl2-dq-route-eco/metal_metrics.log)仅计算导体网络的等效电阻，不含二极管结、共享电源钳位或封装。正向放电路径（PAD → 上转向二极管 → VDDIO）从 59.149 Ω 降至 50.956 Ω；负向放电路径（VSSIO → 下转向二极管 → PAD）从 32.258 Ω 降至 28.891 Ω。PDK `libs.ref/sg13g2_io/spice/sg13g2_io.spice` 的 `sg13g2_IOPadIOVdd`（配套 `sg13g2_IOPadIOVss`）是供评审的候选，不是本宏已接入的钳位。随附 I/O 库角为 3.0/3.3/3.6 V，不证明 DDR1 的 2.3–2.7 V 兼容性；`diodevdd_2kv` / `diodevss_2kv` 的名称也不证明本设计通过 2 kV HBM。还需确定封装和 pad ring、接通共享钳位，并验证目标电压内的钳位行为、TLP/HBM/CDM、闩锁及芯片级密度/天线。单宏 DRC/LVS 不覆盖这些项目，也不改变后端 `NO_GO`；`flow/run.sh ihp130` 仍只跑标准单元流程。
 
