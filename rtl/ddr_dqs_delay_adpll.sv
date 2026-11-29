@@ -17,6 +17,13 @@
 //     the next idle window without reprogramming;
 //   * reset selects code 0 (minimum delay).
 //
+// TAP_ERROR semantics (redesign, matches upstream adpll_gen ddr1_dqs_delay.v):
+// NOT "code out of range" — TAP_VALUE is exactly TAP_BITS wide so an illegal
+// code is impossible by construction.  TAP_ERROR is a sticky flag set when
+// TAP_VALID is asserted while UPDATE_IDLE=0 (update during a non-idle window
+// is the protocol violation), cleared when a request is successfully applied.
+// Consumers that expected the range-check meaning must update their docs.
+//
 // DQS_CAPTURE is gated low while a new code settles (settled_q=0).  Updates
 // are only legal when UPDATE_IDLE=1, i.e. no read burst and no in-flight
 // DQS edge, so the gate cannot cut a real pulse; it is a guard against
