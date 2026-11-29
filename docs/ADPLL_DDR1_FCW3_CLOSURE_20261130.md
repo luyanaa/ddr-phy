@@ -276,8 +276,12 @@ over ≥20000 REF，authority ×0.67/×1.0/×1.3 三角矩阵**（硅实测区�
 # 表生成：python3 gen_tables.py [tt|ss|ff]  (读 /tmp/opencode/dco_corners/reanchor_*)
 # 扫描：  python3 scan_driver.py (TT) / corner_scan.py <ss|ff>
 # 矩阵：  bash matrix_fcw3.sh <tag> <sim_dco_file> <kp> <ki> <logic_file> [maxref]
-#   （在 /tmp/opencode/adpll_lock/；logic_file=pll_logic_fix.v 启用 fix-A）
+#   （在 /tmp/opencode/adpll_lock/；logic_file=pll_logic_fix.v 启用 fix-A，
+#    env FLOCK=freq_lock_fixd.v 启用 fix-D）
 # TB：fcw3_tb.v —— FCW=3/SET_DIV=3，per-REF CSV（lock_sum/codes/int/flags）
 # 原始证据：/tmp/opencode/adpll_lock/matrix/<tag>/{run.log,fcw3.csv}
-# 持久性专跑：matrix/tt-fixtrack-long（20000 REF）、tt-orig-long
+# 持久性专跑：matrix/tt-fixtrack-long（20000 REF）、tt-orig-long、
+#   tt-{fixtrack,origtrack}-fixD-long、tt-origtrack-f15-long
+# 归档：/tmp 为易失 tmpfs；全部资产与 31 lane 证据已归档至仓库内
+#   results/adpll_fcw3_closure/（gitignored 但持久；见该目录 README.md）
 ```
