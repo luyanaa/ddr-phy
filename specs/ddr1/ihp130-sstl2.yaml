@@ -8,6 +8,27 @@ characterization:
   script: generator/char_ihp130_sstl2.py
   profile: generator/char_ddr1_ihp130.py
   source_netlist: sch/pads/ihp130/sstl2_dq.spice
+# Measured pad-to-pad skew budget (2026-11-30). Pair skew = sqrt(2)*sigma
+# of one instance's delay; systematic is the worst |A-B| between two
+# extracted instances at pad-ring pitch. Board/package skew is NOT included.
+skew_budget:
+  measured: 2026-11-30
+  source_report: reports/ddr1/ihp130-pad-skew-20261130.md
+  raw_data: results/ihp130/pad-skew-raw-20261130/
+  golden_netlist_md5: 099eccfa9ce310f456800e4956005dc7
+  random_mismatch:
+    method: ngspice MC, per-instance mm_ok=1 on golden PEX deck
+    samples: 30
+    corners: [ss_low, tt]
+    tx_pair_skew_ps: 7.2      # worst edge tx_rise @ ss_low (sqrt(2)*5.10 ps)
+    rx_pair_skew_ps: 26.4     # worst edge rx_fall @ ss_low (sqrt(2)*18.66 ps)
+    tx_pair_skew_tt_ps: 3.7   # worst edge tx_fall @ tt
+    rx_pair_skew_tt_ps: 18.3  # worst edge rx_fall @ tt
+  systematic_layout:
+    method: dual extracted instances, 190 um pitch, nominal models
+    worst_abs_ab_ps: 0.97     # ss_low tx_rise (A-B)
+    drc_violations: 0
+    lvs: match
 search:
   sampler: grid
   max_trials: 4

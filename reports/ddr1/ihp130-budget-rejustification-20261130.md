@@ -81,12 +81,15 @@ Pad-side terms for the current cell (ss_low worst corner, PEX, per
   6 % of the 2.0 ns per-side margin.
 - The same pad cell is instantiated for every DQ bit and for DQS; layout is
   generator-produced from one master, so systematic skew is second-order.
-  Residual bit-to-bit and DQ-to-DQS skew is **not yet measured** — it is the
-  real remaining write-path term (§5).
+  Bit-to-bit / DQ-to-DQS skew is now **measured** (2026-11-30, see below)
+  and is negligible: TX pair skew **7.2 ps** worst edge at ss_low (MC, N=30,
+  √2·σ), systematic layout skew between two extracted instances at pad-ring
+  pitch **< 1.0 ps** (`reports/ddr1/ihp130-pad-skew-20261130.md`).
 
-Even taking the asymmetry plus an unmeasured-skew allowance of 0.5 ns plus
-0.6 ns of the PHY uncertainty envelope (`t_uncertainty` in the SDR contract,
-held as a conservative placeholder), consumption is ≈ 1.2 ns of 2.0 ns.
+Even taking the asymmetry plus the measured 0.03 ns skew budget (TX
+worst-case pair skew rounded up) plus 0.6 ns of the PHY uncertainty
+envelope (`t_uncertainty` in the SDR contract, held as a conservative
+placeholder), consumption is ≈ 0.75 ns of 2.0 ns.
 **The write path closes at DDR1-200.** It would not close at DDR2-400
 (UI 2.5 ns, margin per side 0.75 ns) — consistent with DDR2 being explicitly
 out of scope for this pad (`docs/ARCHITECTURE.md`).
@@ -127,10 +130,16 @@ turnaround passes the argued constraint with large margin.
 
 ## 5. What this does NOT close — honest residue
 
-1. **Bit-to-bit / DQ-to-DQS skew is unmeasured.** It is now the binding
-   write-path term. Required: extraction of ≥ 2 pad instances (or one pad
-   with per-edge corner spread) and a skew budget entry in the DDR1 timing
-   contract. Until then the write margin is argued, not measured.
+1. ~~**Bit-to-bit / DQ-to-DQS skew is unmeasured.**~~ **Closed
+   2026-11-30.** Measured two ways: (a) MC over per-device mismatch on the
+   golden PEX deck, N=30 × {ss_low, tt}, TX pair skew √2·σ = 7.2 ps worst
+   edge at ss_low (RX 26.4 ps, read path); (b) systematic layout skew
+   between two extracted instances at 190 µm pad-ring pitch, DRC clean and
+   LVS matched, |A−B| < 1.0 ps. `skew_budget` entry added to
+   `specs/ddr1/ihp130-sstl2.yaml`; full method and caveats in
+   `reports/ddr1/ihp130-pad-skew-20261130.md`. Residual assumptions moved
+   to item 3 (board/package) and the caveats in that report (adjacent
+   attacker, shared-trunk IR position).
 2. **Duty-cycle distortion of the forwarded DQS** is within budget at all
    seven corners for swing+delay (matrix complete, closure report §7-corner:
    TX asymmetry 0.02–0.12 ns, worst at ss_low) but a dedicated DCD
