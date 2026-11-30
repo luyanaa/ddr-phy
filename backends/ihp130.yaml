@@ -9,13 +9,15 @@
 name: ihp130
 pdk: ihp-sg13g2
 scl: sg13g2_stdcell
-status: unsupported
-capability_level: none
+status: unsupported   # formal gates still NO_GO; esd_verified stays false
+topology_template_generated: true
+topology_template_note: "The SSTL-2 DQ pad is generator-produced (generator/ihp130_dq_layout.py); schematic golden and layout both exist, LVS-matched, DRC 0. See docs/PAD_GENERATOR.md."
+capability_level: pad-characterized
 is_behavioral: false
 
 core_voltage_v: 1.2
-vddio_v: 3.3
-io_standard: LVTTL
+vddio_v: 2.5
+io_standard: "SSTL-2 (DDR1-200, VDDIO 2.3-2.7 V across corners); the 3.3 V LVTTL SDR pad was never built"
 level_shifter_required: true
 
 existing_io_library:
@@ -27,28 +29,42 @@ existing_io_library:
 devices:
   drive_devices: "sg13_hv_nmos / sg13_hv_pmos (PSP, max Vds 3.3 V)"
   esd: "sg13g2_esd.lib diodevdd_2kv/4kv, diodevss_2kv/4kv"
-  note: "Library 100 MHz input simulation applies to the library cell, not to a hand-drawn pad. No 2.5 V device exists."
+  note: "3.3 V-rated HV devices run at VDDIO 2.3-2.7 V for SSTL-2. Native ESD junctions are compact models at the six physically extracted pad terminals; no TLP/HBM silicon data."
 
 pad:
-  schematic_drawn: false
-  netlist_characterized: false
-  spice_verified: false
-  drive_strength_selected: false
-  esd_verified: false
-  level_shifter_verified: false
-  powerup_hiz_verified: false
-  toe_on_ps: null
-  toe_off_ps: null
+  schematic_drawn: true          # sch/pads/ihp130/sstl2_dq.spice, PEX-converged sizing written back (54fa2e5)
+  netlist_characterized: true    # 7-corner matrix on the final PEX deck: tt/ss_low/ss_shift/ff_high/ff_hot/sf_shift/fs_low_io
+  spice_verified: true           # PEX 7/7 corners pass every hard gate (SSTL-2 swing inside VREF+/-310 mV window)
+  drive_strength_selected: true  # w400/w144 output stage converged; w300 collapses swing, w600 adds C without speed
+  esd_verified: false            # no TLP/HBM data; extracted native junction compact models only
+  level_shifter_verified: true   # 1.2 V core to VDDIO shifters exercised in all 7 characterized corners
+  powerup_hiz_verified: false    # no dedicated powerup Hi-Z leakage test yet
+  toe_on_ps: 2134                # ss_low binding corner, final v18 PEX deck; 7-corner worst 2.19 ns per budget re-justification
+  toe_off_ps: 2658               # ss_low binding corner, same deck; 7-corner range 2.61-2.66 ns
+  evidence:
+    schematic: sch/pads/ihp130/sstl2_dq.spice
+    pex_closure: reports/ddr1/ihp130-pex-rewire-closure-20261130.md
+    budget: reports/ddr1/ihp130-budget-rejustification-20261130.md
+    skew: reports/ddr1/ihp130-pad-skew-20261130.md
+    raw: results/ihp130/pad-skew-raw-20261130/ (gitignored, persistent, SHA256SUMS)
+  esd_basis: "no TLP/HBM qualification; esd_verified stays false so the formal capability gate is still NO_GO"
 
 phase_control:
   pll_dll_available: false
   delay_cell_characterized: false
   capture_modes: []
+  note: "ADPLL behavioral Phase A closed and clock-chain integration verified (docs/DDR1_CLOCK_INTEGRATION.md), but Phase B signoff is blocked on upstream ADPLL control-architecture fixes; no characterized delay/phase cell yet."
 
-open_gates: ["G1", "G2", "G4", "G5", "G6"]
-allowed_claims: []
+open_gates: ["G1", "G4", "G6"]
+allowed_claims:
+  - "SSTL-2 DQ pad is DRC/LVS/PEX clean and characterized at 7 corners; swing inside the VREF+/-310 mV window everywhere"
+  - "output-path rewiring is PEX-verified: rppd->PAD 22.4->12.5 ohm, TM1/TM2 orthogonal stack, DRC 0 violations"
+  - "pad propagation-delay gates are informational per the datasheet-anchored budget re-justification (2026-11-30); SSTL-2 swing gates are the hard pass/fail"
+  - "bit-to-bit / DQ-DQS pair skew is measured: TX 7.2 ps / RX 26.4 ps worst edge (MC N=30, ss_low, sqrt(2)*sigma), systematic layout |A-B| < 1 ps"
 disallowed_claims:
   - "3.3 V LVTTL pad ready for tapeout"
   - "fixed-phase SDR PHY signoff"
   - "133 MHz operation"
-notes: "HV device models and ESD diodes exist locally. For DDR1 the 2.5 V operating point is uncharacterized; SDR also needs a hand-drawn pad."
+  - "DDR1-200 pad signoff"
+  - "SSTL-2 pad ESD/TLP qualification"
+notes: "The characterized pad is the DDR1 SSTL-2 DQ pad; the 3.3 V LVTTL SDR pad was never built. G1 residue is ESD/TLP qualification plus the unrun powerup Hi-Z leakage test. G4/G6 (delay/phase, clock forwarding signoff) are blocked on upstream ADPLL control-architecture fixes."

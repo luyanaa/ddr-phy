@@ -95,7 +95,7 @@
         "pad macro and tile are DRC/LVS clean (0 violations / netlists match)",
         "pad timing is SPICE-characterized at tt/ss/ff as a design assumption",
         "160 um ggNMOS ESD clamp has BSIM pulse data and DRC ESD/LU rule check",
-        "hierarchical LVS is accepted: pad tile + black-box core at chip top"
+        "hierarchical LVS method accepted for the chip top; tile-level LVS already matches"
       ]
     },
     {
@@ -152,49 +152,52 @@
       "pdk": "ihp-sg13g2",
       "scl": "sg13g2_stdcell",
       "status": "unsupported",
-      "capability_level": "none",
+      "capability_level": "pad-characterized",
       "decision": "NO_GO",
       "open_gates": [
         "G1",
-        "G2",
         "G4",
-        "G5",
         "G6"
       ],
       "blockers": [
         "open gate G1: 3.3 V bidirectional LVTTL pad with ESD, level shifter and power-up Hi-Z",
-        "open gate G2: no backend may fall back to a core standard cell to drive external DQ",
         "open gate G4: no characterized delay/phase cell -> fixed-phase only (here: none)",
-        "open gate G5: pad timing (tOE_on/off, slew, input threshold) characterized",
         "open gate G6: clock forwarding path and read capture phase from characterized delay/PLL",
-        "pad.schematic_drawn is not true",
-        "pad.netlist_characterized is not true",
-        "pad.spice_verified is not true",
-        "pad.drive_strength_selected is not true",
         "pad.esd_verified is not true",
-        "pad.level_shifter_verified is not true",
         "pad.powerup_hiz_verified is not true",
-        "pad.toe_on_ps is null (uncharacterized)",
-        "pad.toe_off_ps is null (uncharacterized)",
         "phase_control.capture_modes is empty"
       ],
       "pad": {
-        "schematic_drawn": false,
-        "netlist_characterized": false,
-        "spice_verified": false,
-        "drive_strength_selected": false,
+        "schematic_drawn": true,
+        "netlist_characterized": true,
+        "spice_verified": true,
+        "drive_strength_selected": true,
         "esd_verified": false,
-        "level_shifter_verified": false,
+        "level_shifter_verified": true,
         "powerup_hiz_verified": false,
-        "toe_on_ps": null,
-        "toe_off_ps": null
+        "toe_on_ps": 2134,
+        "toe_off_ps": 2658,
+        "evidence": {
+          "schematic": "sch/pads/ihp130/sstl2_dq.spice",
+          "pex_closure": "reports/ddr1/ihp130-pex-rewire-closure-20261130.md",
+          "budget": "reports/ddr1/ihp130-budget-rejustification-20261130.md",
+          "skew": "reports/ddr1/ihp130-pad-skew-20261130.md",
+          "raw": "results/ihp130/pad-skew-raw-20261130/ (gitignored, persistent, SHA256SUMS)"
+        },
+        "esd_basis": "no TLP/HBM qualification; esd_verified stays false so the formal capability gate is still NO_GO"
       },
       "phase_control": {
         "pll_dll_available": false,
         "delay_cell_characterized": false,
-        "capture_modes": []
+        "capture_modes": [],
+        "note": "ADPLL behavioral Phase A closed and clock-chain integration verified (docs/DDR1_CLOCK_INTEGRATION.md), but Phase B signoff is blocked on upstream ADPLL control-architecture fixes; no characterized delay/phase cell yet."
       },
-      "allowed_claims": []
+      "allowed_claims": [
+        "SSTL-2 DQ pad is DRC/LVS/PEX clean and characterized at 7 corners; swing inside the VREF+/-310 mV window everywhere",
+        "output-path rewiring is PEX-verified: rppd->PAD 22.4->12.5 ohm, TM1/TM2 orthogonal stack, DRC 0 violations",
+        "pad propagation-delay gates are informational per the datasheet-anchored budget re-justification (2026-11-30); SSTL-2 swing gates are the hard pass/fail",
+        "bit-to-bit / DQ-DQS pair skew is measured: TX 7.2 ps / RX 26.4 ps worst edge (MC N=30, ss_low, sqrt(2)*sigma), systematic layout |A-B| < 1 ps"
+      ]
     },
     {
       "name": "sky130",

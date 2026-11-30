@@ -10,7 +10,7 @@ The only usable backend today is generic_sim, which is verification-only.
 | generic_sim | none | simulation_only | sim_only | G5, G6 | **SIM_ONLY** |
 | gf180mcu | gf180mcuD | unsupported | pad-characterized | G1, G4, G6 | **NO_GO** |
 | ics55 | icsprout55-pdk | unsupported | none | G1, G2, G4, G5, G6 | **NO_GO** |
-| ihp130 | ihp-sg13g2 | unsupported | none | G1, G2, G4, G5, G6 | **NO_GO** |
+| ihp130 | ihp-sg13g2 | unsupported | pad-characterized | G1, G4, G6 | **NO_GO** |
 | sky130 | sky130A | unsupported | none | G1, G2, G4, G5, G6 | **NO_GO** |
 
 ## Gate definitions
@@ -68,24 +68,15 @@ The only usable backend today is generic_sim, which is verification-only.
 ### ihp130 — NO_GO
 
 - open gate G1: 3.3 V bidirectional LVTTL pad with ESD, level shifter and power-up Hi-Z
-- open gate G2: no backend may fall back to a core standard cell to drive external DQ
 - open gate G4: no characterized delay/phase cell -> fixed-phase only (here: none)
-- open gate G5: pad timing (tOE_on/off, slew, input threshold) characterized
 - open gate G6: clock forwarding path and read capture phase from characterized delay/PLL
-- pad.schematic_drawn is not true
-- pad.netlist_characterized is not true
-- pad.spice_verified is not true
-- pad.drive_strength_selected is not true
 - pad.esd_verified is not true
-- pad.level_shifter_verified is not true
 - pad.powerup_hiz_verified is not true
-- pad.toe_on_ps is null (uncharacterized)
-- pad.toe_off_ps is null (uncharacterized)
 - phase_control.capture_modes is empty
-- Note: HV device models and ESD diodes exist locally. For DDR1 the 2.5 V operating point is uncharacterized; SDR also needs a hand-drawn pad.
+- Note: The characterized pad is the DDR1 SSTL-2 DQ pad; the 3.3 V LVTTL SDR pad was never built. G1 residue is ESD/TLP qualification plus the unrun powerup Hi-Z leakage test. G4/G6 (delay/phase, clock forwarding signoff) are blocked on upstream ADPLL control-architecture fixes.
 - Existing IO library: sg13g2_io (structural reference only - library GPIO has no VREF receiver and is not this design's pad)
-- Core 1.2 V / VDDIO 3.3 V, level shifter required: True
-- Disallowed claims: 3.3 V LVTTL pad ready for tapeout, fixed-phase SDR PHY signoff, 133 MHz operation
+- Core 1.2 V / VDDIO 2.5 V, level shifter required: True
+- Disallowed claims: 3.3 V LVTTL pad ready for tapeout, fixed-phase SDR PHY signoff, 133 MHz operation, DDR1-200 pad signoff, SSTL-2 pad ESD/TLP qualification
 
 ### sky130 — NO_GO
 

@@ -120,8 +120,8 @@ before the DRAM starts driving it for a following READ (and vice versa).
 Bus idle windows are multiples of tCK = 10 ns:
 
 ```
-oe_off_h worst (ss_low, PEX) = 2.94 ns  << 10 ns idle window
-oe_on  worst                  = 2.19 ns  << 10 ns
+oe_off_h worst (ss_low, PEX, final v18 deck) = 2.66 ns  << 10 ns idle window
+oe_on  worst                                = 2.19 ns  << 10 ns
 ```
 
 Margin: > 3× even before considering that post-write idle windows in the
