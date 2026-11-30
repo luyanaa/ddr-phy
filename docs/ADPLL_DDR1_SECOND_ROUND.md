@@ -104,10 +104,16 @@
 
 
 ---
-**G 项状态更新（2026-11-30，`8ab700a`/后续）：G1/G2/G4/G8 已在 ddr-phy 侧关闭
-（CELLS_PER_TAP=1/CELL_PS=63、删除双份拷贝直接编译上游源、SETTLE≤4 \$error、
-MAX_TAP=51 alias 封顶），G3 语义已写入 RTL header 文档化。G5/G6/G7 仍 open，
-阻塞于上游 PLL 控制架构修复（见 `ADPLL_DDR1_FCW3_CLOSURE_20261130.md` 持久性判决）。**
+**G 项状态更新（2026-11-30，`8ab700a`/`5ccbf7a`）：G1/G2/G4/G8 已在 ddr-phy 侧关闭
+（CELLS_PER_TAP=1/CELL_PS=63、删除双份拷贝直接编译上游源、SETTLE≤4 检查、
+MAX_TAP=51 alias 封顶），G3 语义已写入 RTL header 文档化。**G5 已关闭**：
+`rtl/ddr1_clocked_top.sv` 集成上游 DDR1_CLOCK_TOP，Phase A 全矩阵验证
+（tt/ss × CK 10/11/12 ns × tDQSCK ±750 ps 共 18 bypass 点 + 2 phaseB smoke 全 PASS，
+证据见 `docs/DDR1_CLOCK_INTEGRATION.md`）；**G6 已关闭**：50 MHz SYS_CLK 即 DQS 线
+sys 域时钟，loop 全矩阵为证。G7 仍 open（trim_sel 已暴露为 chip 端口但 strap 来源
+未定）；Phase B 生产签核阻塞于上游 PLL 控制架构修复
+（见 `ADPLL_DDR1_FCW3_CLOSURE_20261130.md` 持久性判决）——**Phase A 第一版测试片
+的时钟链路径已完整可用**。**
 
 ---
 
