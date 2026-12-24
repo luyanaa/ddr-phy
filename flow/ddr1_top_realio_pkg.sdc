@@ -31,7 +31,10 @@ set_propagated_clock [all_clocks]
 # MAX_FANOUT_CONSTRAINT=16 is kept for synthesis only, not as a PNR signoff claim.
 set_clock_uncertainty -setup $tUNC_SETUP [get_clocks {sys_clk ck ck90 dqs_capture pad_ck pad_ck_n}]
 set_clock_uncertainty -hold  $tUNC_HOLD  [get_clocks {sys_clk ck ck90 dqs_capture pad_ck pad_ck_n}]
-# Experimental package + estimated board skew (no DQS training).
+# Experimental package + estimated board skew (no DQS training).  Replaces
+# the two base-uncertainty lines above at the same clocks.  This file is the
+# harden baseline for ihp130-ddr1_top-v2; the 0.061/0.068 values remain
+# un-signoff package/board placeholders (report section 5).
 set_clock_uncertainty -setup [expr {$tUNC_SETUP + $CHANNEL_SKEW}] [get_clocks {sys_clk ck ck90 dqs_capture pad_ck pad_ck_n}]
 set_clock_uncertainty -hold  [expr {$tUNC_HOLD  + $CHANNEL_SKEW}] [get_clocks {sys_clk ck ck90 dqs_capture pad_ck pad_ck_n}]
 set_clock_groups -asynchronous -group {dqs_capture} \
@@ -81,7 +84,10 @@ set sys_in_ports [get_ports {cmd_valid cmd_we cmd_addr[*] w_data[*] w_we[*]}]
 set_input_delay -clock sys_clk -max 0.500 $sys_in_ports
 set_input_delay -clock sys_clk -min 0.000 $sys_in_ports
 
-set sys_out_ports [get_ports {init_done read_error dfi_error phy_ready train_busy train_failed cmd_ready w_ready r_valid r_data[*] dqs_tap_valid dqs_tap_value[*]}]
+# dqs_tap_value is the 7-bit TAP_BITS=7 code bus on the current ddr1_top;
+# the wildcard also matches the old 4-bit bus.  read_capture_busy is the new
+# top-level status output (read-capture/slot-busy gate for delay updates).
+set sys_out_ports [get_ports {init_done read_error dfi_error phy_ready train_busy train_failed read_capture_busy cmd_ready w_ready r_valid r_data[*] dqs_tap_valid dqs_tap_value[*]}]
 set_output_delay -clock sys_clk -max 0.500 $sys_out_ports
 set_output_delay -clock sys_clk -min 0.000 $sys_out_ports
 
@@ -97,6 +103,8 @@ set_input_delay -clock sys_clk -min 0.000 [get_ports {rst dqs_tap_ready}]
 # rst is an asynchronous cold reset; do not create a clock for it.
 set_false_path -from [get_ports rst]
 
-# DQS tap bus is a static/async control interface to the AD-PLL delay line.
+# DQS tap bus (7-bit value + valid + ready) is a static/async control
+# interface to the external AD-PLL delay line; the delay-line RTL itself is
+# outside ddr1_top (instantiated in the behavioral ddr1_ihp130_io wrapper).
 set_false_path -from [get_ports dqs_tap_ready]
 set_false_path -to [get_ports {dqs_tap_valid dqs_tap_value[*]}]

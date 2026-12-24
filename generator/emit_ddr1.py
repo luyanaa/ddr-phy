@@ -177,7 +177,8 @@ def main():
         spec, ck_ps = load_profile(source, args.ck_period_ps)
         files, sys_ps, powerup, steps = generated_files(spec, ck_ps)
         sv_names = ["ddr1_phy.sv", "ddr1_init.sv", "ddr_edge_out.sv",
-                    "ddr_read_capture.sv", "ddr_dqs_train.sv"]
+                    "ddr_read_capture.sv", "ddr_dqs_train.sv",
+                    "ddr_dqs_delay_adpll.sv"]
         if not args.phy_only:
             cycles = controller_cycles(spec["timing_ps"], spec["timing_ck"], ck_ps)
             files["ddr1_controller.v"] = controller_verilog(cycles, sys_ps)

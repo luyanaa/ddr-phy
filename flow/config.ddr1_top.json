@@ -7,7 +7,10 @@
     "dir::runs/ddr1_top_build/ddr1_phy.sv",
     "dir::runs/ddr1_top_build/ddr_edge_out.sv",
     "dir::runs/ddr1_top_build/ddr_read_capture.sv",
-    "dir::runs/ddr1_top_build/ddr_dqs_train.sv"
+    "dir::runs/ddr1_top_build/ddr_dqs_train.sv",
+    "dir::runs/ddr1_top_build/ddr_dqs_delay_adpll.sv",
+    "dir::runs/ddr1_top_build/ddr1_dqs_delay.v",
+    "dir::runs/ddr1_top_build/ddr1_dqs_delay_line_phys.v"
   ],
   "VERILOG_INCLUDE_DIRS": [
     "dir::runs/ddr1_top_build"
@@ -18,11 +21,14 @@
   "FP_CORE_UTIL": 30,
   "PL_TARGET_DENSITY_PCT": 40,
   "RUN_CTS": true,
-  "PNR_SDC_FILE": "dir::ddr1_top_realio.sdc",
-  "SIGNOFF_SDC_FILE": "dir::ddr1_top_realio.sdc",
+  "PNR_SDC_FILE": "dir::ddr1_top_realio_pkg.sdc",
+  "SIGNOFF_SDC_FILE": "dir::ddr1_top_realio_pkg.sdc",
   "RUN_HEURISTIC_DIODE_INSERTION": false,
-  "//": "IHP130 DDR1 full digital top: LiteDRAM controller + DDR1 init + PHY. Pads, level shifters and package are outside this harden. The generated bundle is produced by flow/prep_ddr1_top.sh; this is a visual/assembly bring-up harden, not a DDR1 signoff.",
+  "//": "IHP130 DDR1 full digital top: LiteDRAM controller + DDR1 init + PHY. Pads, level shifters and package are outside this harden. The generated bundle is produced by flow/prep_ddr1_top.sh (current RTL + upstream adpll_gen delay-line RTL). The clock chain (ddr1_clock_top family) is a pre-hardened macro and is not in this synthesis; this is a digital-core harden, not a DDR1 signoff. SDC baseline: ddr1_top_realio_pkg.sdc (experimental 0.061 ns package + 0.068 ns channel skew).",
   "RUN_LINTER": false,
   "CTS_SINK_CLUSTERING_SIZE": 8,
-  "MAX_FANOUT_CONSTRAINT": 16
+  "MAX_FANOUT_CONSTRAINT": 16,
+  "DIODE_CELL": "sg13g2_antennanp/A",
+  "HEURISTIC_ANTENNA_THRESHOLD": 90,
+  "PDN_RAIL_WIDTH": 0.44
 }

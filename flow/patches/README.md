@@ -6,9 +6,11 @@
 
 1. adds `-no_insertion_delay` to `clock_tree_synthesis`, removing the
    64-level latency-balance chain on `ck90`;
-2. splits the two 16-load `sg13g2_buf_16` CTS roots (`clkbuf_0_dqs_capture`,
-   `clkbuf_0_sys_clk`) into 2 x `sg13g2_buf_8`, because the SG13G2 liberty
-   declares `default_max_fanout : 8` and SDC `set_max_fanout` cannot relax it.
+2. splits the two 16-load CTS roots (`clkbuf_0_dqs_capture`, `clkbuf_0_sys_clk`)
+   into 2 x the same root master (8 loads each: `sg13g2_buf_8` for the older
+   `sg13g2_buf_16` root, `sg13g2_buf_4` for the current reconstructed
+   `sg13g2_stdcell` PDK config), because the SG13G2 liberty declares
+   `default_max_fanout : 8` and SDC `set_max_fanout` cannot relax it.
 
 Apply and run:
 
