@@ -42,19 +42,23 @@ set_clock_groups -asynchronous -group {dqs_capture} \
 
 # Measured SG13G2 single-DQ pad, SS PEX (results/ihp130/sstl2-dq-route-eco):
 #   TX rise/fall 1.865 / 2.201 ns; RX rise/fall 1.615 / 1.967 ns.
-# QFN48 package flight is the 0.061 ns worst-case first-order budget.
-set PAD_TX_SLOW 2.201
-set PAD_TX_FAST 1.865
-set PAD_RX_SLOW 1.967
-set PAD_RX_FAST 1.615
-set PKG_FLIGHT  0.061
+# Pad TX/RX updated to golden v2 (restructured 122.88um pad) PEX corners
+# (reports/ddr1/ihp130-pad-restructure-20261224.md): slow = ss_low worst
+# rise/fall, fast = ff_high best. QFN48 package flight updated to 0.066 ns
+# worst-case for the 1.4 mm die rebalanced pinout (L/50 = 65.87 ps,
+# reports/ddr1/ihp130-qfn48-replan-20261224.md); the old 0.061 budget was
+# for the 2.4 mm coupon and is falsified by the replan.
+set PAD_TX_SLOW 1.899
+set PAD_TX_FAST 0.888
+set PAD_RX_SLOW 1.615
+set PAD_RX_FAST 0.901
+set PKG_FLIGHT  0.066
 set DQS_OE_ADVANCE 0.400
 
-# CK/CA use the same ihp130_sstl2_dq pad macro and the same 50 ohm / 5 pF
-# load as DQ, so the opt1 PEX TX numbers apply: SS rise/fall 1.865/1.980 ns.
-# Package flight is the same 0.050 ns first-order budget.
-set CA_PAD_TX_SLOW 1.980
-set CA_PAD_TX_FAST 1.865
+# CK/CA use the TX-only pad variant; updated to golden v2 restructure PEX
+# (ss_low rise/fall 1.769/1.885 ns worst; ff_high best 0.879 ns).
+set CA_PAD_TX_SLOW 1.885
+set CA_PAD_TX_FAST 0.879
 set CA_TX_MAX [expr {$CA_PAD_TX_SLOW + $PKG_FLIGHT}]
 set CA_TX_MIN [expr {$CA_PAD_TX_FAST + $PKG_FLIGHT}]
 
