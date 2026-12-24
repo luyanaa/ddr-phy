@@ -36,6 +36,17 @@ XPA Y  YB VDDIO VDDIO sg13_hv_pmos w=5u l=0.50u ng=2
 XPB YB Y  VDDIO VDDIO sg13_hv_pmos w=5u l=0.50u ng=2
 .ends ihp_sstl2_up
 
+.subckt ihp_sstl2_railclamp VDDIO VSSIO
+* Distributed RC-triggered rail clamp (VDDIO->VSSIO). DC: RC_NODE=VDDIO,
+* inverter drives CLAMP_G low, clamp NMOS off. Fast VDDIO rise: RC cap
+* holds RC_NODE low, inverter drives CLAMP_G high, clamp shunts rails.
+XRCLAMP VDDIO RC_NODE VSSIO rhigh w=0.8u l=30u
+XCCAP RC_NODE VSSIO VSSIO VSSIO sg13_hv_nmos w=34u l=9.5u ng=1
+XIP CLAMP_G RC_NODE VDDIO VDDIO sg13_hv_pmos w=12u l=0.45u ng=2
+XIN CLAMP_G RC_NODE VSSIO VSSIO sg13_hv_nmos w=6u l=0.45u ng=2
+XCLAMPN VDDIO CLAMP_G VSSIO VSSIO sg13_hv_nmos w=26u l=0.45u ng=4
+.ends ihp_sstl2_railclamp
+
 .subckt ihp130_sstl2_tx OUT OE PAD PU_OK VDD VSS VDDIO VSSIO
 * TX: independently move data and core OE into the I/O domain. Qualify
 * OE after the shifter so PU_OK=0 dominates even if its latch is undefined.
@@ -51,6 +62,9 @@ XNG N_B NG VDDIO VSSIO ihp_sstl2_io_inv wn=24u wp=58u fingers=6
 XDRVH DRIVER PG VDDIO VDDIO sg13_hv_pmos w=400u l=0.40u ng=80
 XDRVL DRIVER NG VSSIO VSSIO sg13_hv_nmos w=144u l=0.45u ng=36
 XRDRIVER DRIVER PAD VSSIO rppd w=16u l=0.3u
+
+* Distributed rail clamp between VDDIO and VSSIO.
+XCLAMP VDDIO VSSIO ihp_sstl2_railclamp
 
 * PDK pad diodes for nominal loading/leakage, not qualified HBM/CDM or a
 * rail clamp. A separately validated rail clamp is a pad-ring obligation.
