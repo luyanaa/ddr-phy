@@ -67,8 +67,8 @@ ROWS = (
     ("XDATA", "XOE"),                           # core-to-IO level shifters
     ("XUP", "XDN", "XGUARD", "XEN"),            # predriver gating
     ("XPPRE", "XPG", "XNG"),                    # output-stage gates
-    ("XDRVH", "XRDRIVER", "XDRVL"),             # output driver + series R
-    ("XESDHI", "XESDLO"),                       # PDK pad diodes
+    ("XDRVH", "XDRVL"),                         # output driver (XRDRIVER moved to ESD row)
+    ("XESDHI", "XESDLO", "XRDRIVER", "XCLAMP"), # PDK pad diodes + series R + rail clamp
 )
 
 
@@ -326,7 +326,9 @@ def lift_driver_resistor(drawing, pins, center):
         drawing.cut_array(1, pickup, y, 5, 1)
         drawing.wire(2, x_out, y, x_out + direction * VIA_PITCH, y, 860)
         drawing.cut_array(2, x_out, y, 2, 2)
-        access[term] = x_out, y, WIDE_RISER
+        # XRDRIVER now sits in the tall ESD row; a 3.0 um M3 riser keeps
+        # the output series path from degrading past the 13 ohm target.
+        access[term] = x_out, y, 2300
     access["B"] = lift(drawing, pins["B"][0], center + 710)
     return access
 
@@ -336,7 +338,7 @@ def device_access(drawing, dev, shape, dx, dy):
     pins = {t: tuple((m, x + dx, y + dy) for m, x, y in ps) for t, ps in shape.ports.items()}
     center = grid(dx + shape.cell.bbox().center().x)
     if model.endswith("mos"):
-        heavy = dev.path[0] in ("XDRVH", "XDRVL")
+        heavy = dev.path[0] in ("XDRVH", "XDRVL") or "XCLAMPN" in dev.path
         pitch = 1440 if heavy else 700
         slot = {t: center + int(i * pitch) for t, i in zip(("B", "D", "G", "S"), (-1.5, -.5, .5, 1.5))}
         # The PDK M2 rail has small jogs around via enclosures. Extend
@@ -379,11 +381,20 @@ def device_access(drawing, dev, shape, dx, dy):
         return access
     if model.startswith("diode"):
         tag = "DH" if model == "diodevdd_2kv" else "DL"
+        # Low-resistance ESD risers: upper diode terminals have >=4.29 um
+        # pitch (3.0 um riser), lower diode terminals 2.435 um (2.0 um riser).
+        riser = 3000 if model == "diodevdd_2kv" else 2000
         access = {}
         for term, net in zip(TERMINALS[model], dev.nets):
-            p = pins[term][0]
-            drawing.probe(f"{tag}_{net}", *p)
-            access[term] = lift(drawing, p, p[1])
+            level, x, y = pins[term][0]
+            drawing.probe(f"{tag}_{net}", level, x, y)
+            if level == 1:
+                drawing.cut(1, x, y)
+            # Lower one single via2 (9 ohm) into a 4-cut parallel array
+            # (2.25 ohm) with an explicit M2 landing inside the terminal pitch.
+            drawing.box(METAL[2], x - 900, y - 250, x + 900, y + 250)
+            drawing.cut_array(2, x, y, 4, 1)
+            access[term] = x, y, riser
         return access
     if dev.path[0] == "XRDRIVER":
         return lift_driver_resistor(drawing, pins, center)
@@ -399,14 +410,16 @@ def physical_layout(devices):
     if len(names) != len(set(names)) or not set(by_block) <= set(names):
         raise ValueError("physical rows do not cover the schematic blocks: "
                          f"expected subset of {sorted(set(names))}, got {sorted(by_block)}")
+    optional = {"XCLAMP"}
     rows = []
     for row in ROWS:
         present = [name for name in row if name in by_block]
         if not present:
             continue
-        if len(present) != len(row):
-            raise ValueError(f"partial physical row is not supported: {row}")
-        rows.append([dev for name in row for dev in by_block[name]])
+        missing = [name for name in row if name not in by_block]
+        if any(name not in optional for name in missing):
+            raise ValueError(f"partial physical row is not supported: {row} missing {missing}")
+        rows.append([dev for name in row if name in by_block for dev in by_block[name]])
     return rows
 
 
@@ -458,7 +471,7 @@ def compute_x_positions(rows, shapes):
     xdrvh_width = sum(widths[d] for d in xdrvh) + 2400 * (len(xdrvh) - 1)
     cursor = grid(xpg_center - xdrvh_width / 2)
     xdrvl_center = None
-    for name in ("XDRVH", "XRDRIVER", "XDRVL"):
+    for name in ("XDRVH", "XDRVL"):
         group = [d for d in drv_row if d.path[0] == name]
         start = cursor
         for d in group:
@@ -515,16 +528,26 @@ def allocate_trunks(pad_rows, drive_tap_rows):
     # 1680 nm wide vertical M5 straps. Trunks crossing the driver rows must
     # keep half-trunk + half-tap + 440 nm clearance from each tap centre;
     # shifting the trunk is free, shifting the tap breaks its via4 landing.
-    tap_xs = sorted(x for row, pins in enumerate(pad_rows) if row in drive_tap_rows
-                    for net2, pts in pins.items() if net2 in TM1_NETS
-                    for x, _, _ in pts)
-    all_tap_xs = sorted(x for pins in pad_rows
-                        for net2, pts in pins.items() if net2 in TM1_NETS
-                        for x, _, _ in pts)
+    tap_xs_by_net = defaultdict(list)
+    for pins in pad_rows:
+        for net2, pts in pins.items():
+            if net2 in TM1_NETS:
+                tap_xs_by_net[net2].extend(x for x, _, _ in pts)
+    all_tap_xs = sorted(x for xs in tap_xs_by_net.values() for x in xs)
+    tap_xs = all_tap_xs
 
     def tap_clear(net, x):
         need = wide(net) // 2 + 840 + 460
         return all(abs(x - tx) >= need for tx in tap_xs)
+
+    def foreign_tap_clear(net, x):
+        need = wide(net) // 2 + 840 + 460
+        for net2, xs in tap_xs_by_net.items():
+            if net2 == net:
+                continue
+            if any(abs(x - tx) < need for tx in xs):
+                return False
+        return True
 
     def tap_via_clear(x):
         # The 3-column TM1 tap array spans tx +/- 430 nm; a trunk via4 at x
@@ -549,7 +572,8 @@ def allocate_trunks(pad_rows, drive_tap_rows):
             x = x0 + dx
             if (all(abs(x - old_x) >= (eff_width(net) + eff_width(old)) // 2 + eff_space(net, old)
                     for old, old_x in used)
-                    and (tap_via_clear(x) if net in TM1_NETS else tap_clear(net, x))):
+                    and ((foreign_tap_clear(net, x) and tap_via_clear(x))
+                         if net in TM1_NETS else tap_clear(net, x))):
                 result[net] = x
                 break
         else:
@@ -614,17 +638,24 @@ def build(out, pdk):
             xs = [x for x, _, _ in points]
             for x, ypin, rise_width in points:
                 drawing.wire(3, x, ypin, x, y, rise_width)
-                if rise_width == WIDE_RISER:
+                if rise_width >= WIDE_RISER:
                     drawing.cut_array(3, x, y, 3, 3)
                 else:
                     drawing.cut(3, x, y)
             if net in trunks:
                 x = trunks[net]
                 xs.append(x)
-                if drive_rows[i] and net in HEAVY_NETS:
-                    drawing.cut_array(4, x, y, 3, 3)
-                else:
-                    drawing.cut_array(4, x, y, 1, 2 if width >= 900 else 1)
+                # If the M5 trunk overlaps an M5 TM1 tap strap on this row,
+                # the tap via4 array already joins M4 channel to M5; adding a
+                # second via array at the trunk x would violate V4 spacing.
+                near_tap = (net in TM1_NETS and drive_rows[i] and
+                            any(abs(x - px) <= wide(net) // 2 + 840
+                                for px, _, _ in points))
+                if not near_tap:
+                    if drive_rows[i] and (net in HEAVY_NETS or net == "PAD"):
+                        drawing.cut_array(4, x, y, 3, 3)
+                    else:
+                        drawing.cut_array(4, x, y, 1, 2 if width >= 900 else 1)
                 trunk_ys[net].append(y)
             drawing.wire(4, min(xs), y, max(xs), y, width, min_length=520)
             if net == "RX_LEVEL" and "RX_LEVEL" not in drawing.rc_labels:
@@ -652,7 +683,7 @@ def build(out, pdk):
                     else:
                         merged.append([x, x])
                 for x, ypin, rise_width in points:
-                    drawing.cut_array(4, x, y, 3, 2)
+                    drawing.cut_array(4, x, y, 3, 3)
                 for xa, xb in merged:
                     xc = (xa + xb) // 2
                     xr = half + (xb - xa) // 2

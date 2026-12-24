@@ -17,7 +17,8 @@ skew_budget:
   raw_data: results/ihp130/pad-skew-raw-20261130/
   golden_netlist_md5: 099eccfa9ce310f456800e4956005dc7  # historical 2026-11-30 Magic extraction (lost /tmp path)
   golden_netlist_git_path: sch/pads/ihp130/sstl2_dq_pex_golden.spice
-  golden_netlist_md5_rebuilt: 07a8e696b74e471cca63e33a51ac86a1  # rebuilt 2026-12-24; same electrical network, probe matches <=1 fs
+  golden_netlist_md5_rebuilt: a18fe9abc3a7c89d559df486cc2db7e6  # pad-restructure v2 2026-12-24 (width/ESD/clamp); supersedes v18 rebuilt 07a8e696...
+  golden_netlist_stage: pad-restructure-v2
   golden_netlist_rebuild_report: reports/ddr1/ihp130-golden-v18-rebuild-20261224.md
   random_mismatch:
     method: ngspice MC, per-instance mm_ok=1 on golden PEX deck
