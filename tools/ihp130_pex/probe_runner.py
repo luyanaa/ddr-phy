@@ -115,7 +115,7 @@ def build_deck(netlist, work, pdk, dev):
 '''
     body, expected = transient_deck(vdd, vddio, 0.0)
     probes, probe_names = probe_measures(vdd, vddio, derive_nodes(netlist))
-    text = header + ".options klu method=gear maxord=2\n" + body + "\n".join(probes) + "\n.end\n"
+    text = header + ".options klu method=gear maxord=2\n" + body + "\n" + "\n".join(probes) + "\n.end\n"
     deck = work / 'probe.spice'
     deck.write_text(text)
     return deck, expected + probe_names
