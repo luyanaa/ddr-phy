@@ -21,13 +21,14 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from ihp130_dq_devices import build_devices
 
-TOP = "ihp130_sstl2_dq"
+TOP = os.environ.get("IHP_TOP", "ihp130_sstl2_dq")
+BASENAME = os.environ.get("IHP_BASENAME", "sstl2_dq")
 SCHEMATIC = Path(os.environ.get(
     "IHP_DQ_SCHEMATIC",
     HERE.parent / "sch/pads/ihp130/sstl2_dq.spice",
 )).resolve()
-SCHEMATIC_PORTS = "OUT OE IN PAD VREF PU_OK VDD VSS VDDIO VSSIO".split()
-PORTS = [p for p in SCHEMATIC_PORTS if p != "VSS"]
+SCHEMATIC_PORTS = None
+PORTS = None
 PORT_EDGE_TOP = {"PAD", "VSSIO", "VDDIO"}
 DRIVE_NETS = {"DRIVER", "PAD", "VDDIO", "VSSIO"}
 HEAVY_NETS = {"DRIVER", "VDDIO", "VSSIO"}
@@ -61,13 +62,13 @@ TERMINALS = {
 # Circuit-aware placement: keep the differential devices and the last
 # predrivers beside their loads. Every instance must belong to one row.
 ROWS = (
-    ("XRDOWN", "XDOWN", "XRXB0", "XRXB1"),
-    ("XRBIAS", "XBIAS", "XTAIL", "XRP", "XRR", "XLP", "XLR", "XDET"),
-    ("XDATA", "XOE"),
-    ("XUP", "XDN", "XGUARD", "XEN"),
-    ("XPPRE", "XPG", "XNG"),
-    ("XDRVH", "XRDRIVER", "XDRVL"),
-    ("XESDHI", "XESDLO"),
+    ("XRDOWN", "XDOWN", "XRXB0", "XRXB1"),      # RX logic level shift (DQ only)
+    ("XRBIAS", "XBIAS", "XTAIL", "XRP", "XRR", "XLP", "XLR", "XDET"),  # RX front end
+    ("XDATA", "XOE"),                           # core-to-IO level shifters
+    ("XUP", "XDN", "XGUARD", "XEN"),            # predriver gating
+    ("XPPRE", "XPG", "XNG"),                    # output-stage gates
+    ("XDRVH", "XRDRIVER", "XDRVL"),             # output driver + series R
+    ("XESDHI", "XESDLO"),                       # PDK pad diodes
 )
 
 
@@ -135,8 +136,11 @@ def instances():
                     if params else (called, 0., 0., 1)
                 yield Instance(here, key, args)
 
-    if circuits[TOP][0] != SCHEMATIC_PORTS:
-        raise ValueError("DQ schematic pin contract changed")
+    global SCHEMATIC_PORTS, PORTS
+    SCHEMATIC_PORTS = circuits[TOP][0]
+    if not {"OUT", "OE", "PAD", "PU_OK", "VDD", "VSS", "VDDIO", "VSSIO"} <= set(SCHEMATIC_PORTS):
+        raise ValueError(f"{TOP} schematic is missing the common pad contract: {SCHEMATIC_PORTS}")
+    PORTS = [p for p in SCHEMATIC_PORTS if p != "VSS"]
     # The original fixture connects VSS and VSSIO together. Expose their
     # actual common substrate return, not two implicitly shorted LVS pins.
     return list(expand(TOP, (), ["VSSIO" if p == "VSS" else p for p in SCHEMATIC_PORTS], {}))
@@ -183,7 +187,7 @@ def bank_devices(devices, max_fingers=30):
 
 
 def cdl_reference(devices):
-    text = ["* Golden DQ schematic flattened to SG13G2 LVS device syntax.",
+    text = [f"* {TOP} schematic flattened to SG13G2 LVS device syntax.",
             "* VSS and VSSIO share the physical VSSIO port.",
             f".SUBCKT {TOP} {' '.join(PORTS)}"]
     for dev in devices:
@@ -392,14 +396,23 @@ def physical_layout(devices):
     for dev in devices:
         by_block[dev.path[0]].append(dev)
     names = [name for row in ROWS for name in row]
-    if len(names) != len(set(names)) or set(names) != by_block.keys():
-        raise ValueError("physical rows do not cover the schematic blocks")
-    return [[dev for name in row for dev in by_block[name]] for row in ROWS]
+    if len(names) != len(set(names)) or not set(by_block) <= set(names):
+        raise ValueError("physical rows do not cover the schematic blocks: "
+                         f"expected subset of {sorted(set(names))}, got {sorted(by_block)}")
+    rows = []
+    for row in ROWS:
+        present = [name for name in row if name in by_block]
+        if not present:
+            continue
+        if len(present) != len(row):
+            raise ValueError(f"partial physical row is not supported: {row}")
+        rows.append([dev for name in row for dev in by_block[name]])
+    return rows
 
 
 def compute_x_positions(rows, shapes):
     """Place local predrivers over their loads instead of left-aligning every row."""
-    widths = {dev: shapes[dev.key].cell.bbox().width() for dev in rows[0] + rows[1] + rows[2] + rows[3] + rows[4] + rows[5] + rows[6]}
+    widths = {dev: shapes[dev.key].cell.bbox().width() for row in rows for dev in row}
     positions = {}
 
     def sequence(row, start=0):
@@ -414,55 +427,74 @@ def compute_x_positions(rows, shapes):
         ws = [widths[d] for d in row if d.path[0] == name]
         return min(xs), max(x + w for x, w in zip(xs, ws))
 
-    # Rows 1/2/3/6 are plain left-to-right chains.
-    for ri in (1, 2, 3, 6):
-        sequence(rows[ri])
+    def row_of(name):
+        for row in rows:
+            if any(d.path[0] == name for d in row):
+                return row
+        return None
 
-    # Row 4 baseline: XPPRE, XPG, XNG; keep XPG over XDRVH.
-    sequence(rows[4])
-    xpg_left, xpg_right = block_bounds(rows[4], "XPG")
+    tx_row = row_of("XDATA")
+    gate_row = row_of("XUP")
+    predrv_row = row_of("XPPRE")
+    drv_row = row_of("XDRVH")
+    esd_row = row_of("XESDHI")
+    rx_det_row = row_of("XDET")
+    rx_out_row = row_of("XDOWN")
+
+    # Plain left-to-right chains: TX level shifters, predriver gating, ESD,
+    # and (on the full DQ variant only) the RX front-end row.
+    for row in (rx_det_row, tx_row, gate_row, esd_row):
+        if row is not None:
+            sequence(row)
+
+    # Predriver baseline: XPPRE, XPG, XNG; keep XPG over XDRVH.
+    sequence(predrv_row)
+    xpg_left, xpg_right = block_bounds(predrv_row, "XPG")
     xpg_center = (xpg_left + xpg_right) / 2
 
-    # Row 5: banks sit side by side. Each bank has its own gate bus, and no
-    # bank has to route through the bank above it.
-    xdrvh = [d for d in rows[5] if d.path[0] == "XDRVH"]
+    # Driver row: banks sit side by side. Each bank has its own gate bus, and
+    # no bank has to route through the bank above it.
+    xdrvh = [d for d in drv_row if d.path[0] == "XDRVH"]
     xdrvh_width = sum(widths[d] for d in xdrvh) + 2400 * (len(xdrvh) - 1)
     cursor = grid(xpg_center - xdrvh_width / 2)
+    xdrvl_center = None
     for name in ("XDRVH", "XRDRIVER", "XDRVL"):
-        group = [d for d in rows[5] if d.path[0] == name]
+        group = [d for d in drv_row if d.path[0] == name]
         start = cursor
         for d in group:
             positions[d] = cursor
             cursor = grid(cursor + widths[d] + 2400)
-        if name == "XDRVL":
+        if name == "XDRVL" and group:
             xdrvl_center = (start + cursor - 2400) / 2
 
     # XNG sits directly under XDRVL, not at the far left of its row.
-    xng_left, xng_right = block_bounds(rows[4], "XNG")
-    shift = grid(xdrvl_center - (xng_left + xng_right) / 2)
-    for d in rows[4]:
-        if d.path[0] == "XNG":
-            positions[d] = grid(positions[d] + shift)
+    xng_left, xng_right = block_bounds(predrv_row, "XNG")
+    if xdrvl_center is not None:
+        shift = grid(xdrvl_center - (xng_left + xng_right) / 2)
+        for d in predrv_row:
+            if d.path[0] == "XNG":
+                positions[d] = grid(positions[d] + shift)
 
-    # Row 0: XDOWN directly under XDET; XRDOWN immediately to its left.
-    sequence(rows[0])
-    xdet_left, xdet_right = block_bounds(rows[1], "XDET")
-    xdet_center = (xdet_left + xdet_right) / 2
-    xdown = [d for d in rows[0] if d.path[0] == "XDOWN"]
-    xrdown = [d for d in rows[0] if d.path[0] == "XRDOWN"]
-    wdown = max(widths[d] for d in xdown)
-    pos = grid(xdet_center - wdown / 2)
-    for d in xdown:
-        positions[d] = pos
-    if xrdown:
-        wrdown = max(widths[d] for d in xrdown)
-        pos = grid(pos - 2400 - wrdown)
-        for d in xrdown:
+    # RX rows (DQ variant only): XDOWN directly under XDET; XRDOWN to its left.
+    if rx_out_row is not None and rx_det_row is not None:
+        sequence(rx_out_row)
+        xdet_left, xdet_right = block_bounds(rx_det_row, "XDET")
+        xdet_center = (xdet_left + xdet_right) / 2
+        xdown = [d for d in rx_out_row if d.path[0] == "XDOWN"]
+        xrdown = [d for d in rx_out_row if d.path[0] == "XRDOWN"]
+        wdown = max(widths[d] for d in xdown)
+        pos = grid(xdet_center - wdown / 2)
+        for d in xdown:
             positions[d] = pos
+        if xrdown:
+            wrdown = max(widths[d] for d in xrdown)
+            pos = grid(pos - 2400 - wrdown)
+            for d in xrdown:
+                positions[d] = pos
     return positions
 
 
-def allocate_trunks(pad_rows):
+def allocate_trunks(pad_rows, drive_tap_rows):
     tracks = defaultdict(list)
     for row, pins in enumerate(pad_rows):
         for net, pts in pins.items():
@@ -483,13 +515,27 @@ def allocate_trunks(pad_rows):
     # 1680 nm wide vertical M5 straps. Trunks crossing the driver rows must
     # keep half-trunk + half-tap + 440 nm clearance from each tap centre;
     # shifting the trunk is free, shifting the tap breaks its via4 landing.
-    tap_xs = sorted(x for row, pins in enumerate(pad_rows) if row == 5
+    tap_xs = sorted(x for row, pins in enumerate(pad_rows) if row in drive_tap_rows
                     for net2, pts in pins.items() if net2 in TM1_NETS
                     for x, _, _ in pts)
+    all_tap_xs = sorted(x for pins in pad_rows
+                        for net2, pts in pins.items() if net2 in TM1_NETS
+                        for x, _, _ in pts)
 
     def tap_clear(net, x):
         need = wide(net) // 2 + 840 + 460
         return all(abs(x - tx) >= need for tx in tap_xs)
+
+    def tap_via_clear(x):
+        # The 3-column TM1 tap array spans tx +/- 430 nm; a trunk via4 at x
+        # must either coincide with a tap column or clear it by the 410 nm
+        # V4 centre-to-centre pitch implied by 0.19 um width + 0.22 um space.
+        for tx in all_tap_xs:
+            for c in (tx - VIA_PITCH, tx, tx + VIA_PITCH):
+                d = abs(x - c)
+                if 5 < d < 410:
+                    return False
+        return True
 
     for net, rows in sorted(tracks.items(),
                             key=lambda kv: (-priority.get(kv[0], 0), -wide(kv[0]),
@@ -501,8 +547,9 @@ def allocate_trunks(pad_rows):
         for step in range(0, 2000):
             dx = ((step + 1) // 2) * 100 * (1 if step % 2 else -1)
             x = x0 + dx
-            if all(abs(x - old_x) >= (eff_width(net) + eff_width(old)) // 2 + eff_space(net, old)
-                   for old, old_x in used) and (net in TM1_NETS or tap_clear(net, x)):
+            if (all(abs(x - old_x) >= (eff_width(net) + eff_width(old)) // 2 + eff_space(net, old)
+                    for old, old_x in used)
+                    and (tap_via_clear(x) if net in TM1_NETS else tap_clear(net, x))):
                 result[net] = x
                 break
         else:
@@ -523,6 +570,7 @@ def build(out, pdk):
     drive_rows = []
     placed = {}
     rows = physical_layout(drawn)
+    row_of_block = {dev.path[0]: ri for ri, row in enumerate(rows) for dev in row}
     xpos = compute_x_positions(rows, shapes)
     base_y = 0
     for row in rows:
@@ -547,7 +595,7 @@ def build(out, pdk):
         if drive_row:
             base_y += sum(TM1_WIDTH + 1680 for n in landings if n in TM1_NETS)
 
-    trunks = allocate_trunks(pin_rows)
+    trunks = allocate_trunks(pin_rows, {row_of_block["XDRVH"]})
     trunk_ys = defaultdict(list)
     tm1_channels = defaultdict(list)
     tm1_tap_xs = defaultdict(list)
@@ -639,10 +687,14 @@ def build(out, pdk):
         if net == "VSSIO":
             ends.append(yb)
         if net == "PAD" and "PAD" in trunk_ys:
-            # Only the top TX/ESD strap carries 20 mA. The branch down to
-            # the XRP gate is a high-impedance receiver node; keep it thin.
-            split = max(y for y in trunk_ys[net] if y <= channel_y[5] + 2000)
-            drawing.wire(5, x, min(ends), x, split, 520)
+            # Only the top TX/ESD strap carries 20 mA. On the full DQ variant
+            # the branch down to the XRP gate is a high-impedance receiver
+            # node; keep it thin. A TX-only macro has no RX branch.
+            low = min(ends)
+            candidates = [y for y in trunk_ys[net]
+                          if y <= channel_y[row_of_block["XDRVH"]] + 2000]
+            split = max(candidates) if candidates else low
+            drawing.wire(5, x, low, x, split, 520)
             drawing.wire(5, x, split, x, max(ends), 1200)
         else:
             drawing.wire(5, x, min(ends), x, max(ends), wide(net))
@@ -698,15 +750,15 @@ def build(out, pdk):
     box = top.bbox()
     drawing.box(189, box.left - 200, box.bottom - 200, box.right + 200, box.top + 200)
 
-    (out / "sstl2_dq_lvs.spice").write_text(cdl_reference(devices))
+    (out / f"{BASENAME}_lvs.spice").write_text(cdl_reference(devices))
     top.flatten(-1, True)
-    layout.write(str(out / "sstl2_dq.gds"))
+    layout.write(str(out / f"{BASENAME}.gds"))
     # Same mask geometry, with additional extraction-only terminal
     # markers. Magic uses explicit pin boxes to retain the RC tap nodes.
     for net, (x, y, m) in drawing.rc_labels.items():
         drawing.box(METAL[m], x - 40, y - 40, x + 40, y + 40, 2)
         top.shapes(layout.layer(METAL[m], 25)).insert(pya.Text(net, pya.Trans(x, y)))
-    layout.write(str(out / "sstl2_dq_rc.gds"))
+    layout.write(str(out / f"{BASENAME}_rc.gds"))
     bounds = top.bbox()
     info = {"top": TOP, "devices": len(devices), "ports": PORTS, "common_return": "VSSIO",
             "bbox_um": [bounds.width() * layout.dbu, bounds.height() * layout.dbu],

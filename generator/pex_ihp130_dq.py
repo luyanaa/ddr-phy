@@ -9,15 +9,13 @@ unaltered Magic RC file and unaltered KLayout device extraction are inputs.
 
 import argparse
 import json
+import os
 from collections import Counter, defaultdict
 from pathlib import Path
 
-TOP = "ihp130_sstl2_dq"
-SCHEMATIC_PINS = "OUT OE IN PAD VREF PU_OK VDD VSS VDDIO VSSIO".split()
-PHYSICAL_PINS = set(SCHEMATIC_PINS) - {"VSS"}
 ESD = {"DH": "diodevdd_2kv", "DL": "diodevss_2kv"}
 ESD_PINS = ("VDDIO", "PAD", "VSSIO")
-PROBES = {f"{tag}_{pin}" for tag in ESD for pin in ESD_PINS} | {"RX_LEVEL"}
+ESD_PROBES = {f"{tag}_{pin}" for tag in ESD for pin in ESD_PINS}
 
 
 def statements(text):
@@ -50,7 +48,7 @@ def x_node_end(words):
     return next((i for i, word in enumerate(words) if "=" in word), len(words)) - 1
 
 
-def reduce_passives(lines):
+def reduce_passives(lines, physical_pins):
     """Collapse exact shorts and eliminate purely capacitive floating nodes.
 
     A floating node cannot draw net current. Replacing its incident
@@ -67,7 +65,7 @@ def reduce_passives(lines):
         return node
 
     short_count = 0
-    keep = PHYSICAL_PINS | {"RX_LEVEL", "0"}
+    keep = physical_pins | {"RX_LEVEL", "0"}
     for words in records:
         if words[0][0].upper() == "R" and float(words[3]) == 0:
             a, b = sorted((root(words[1]), root(words[2])), key=lambda n: (n not in keep, n))
@@ -124,7 +122,8 @@ def reduce_passives(lines):
     return elements, {"short_aliases": short_count, "capacitive_only_nodes": floating}
 
 
-def simulation_view(raw, lvs):
+def simulation_view(raw, lvs, top, schematic_pins):
+    physical_pins = set(schematic_pins) - {"VSS"}
     diode_checks(lvs)
     lines = statements(raw)
     sub = [i for i, line in enumerate(lines) if line.lower().startswith(".subckt ")]
@@ -133,8 +132,10 @@ def simulation_view(raw, lvs):
         raise ValueError("Magic RC must contain one flattened named subcircuit")
     low, high = sub[0], ends[0]
     ports = lines[low].split()[2:]
-    port_set = PHYSICAL_PINS | PROBES
-    if {n.upper() for n in ports} != port_set or len(ports) != len(port_set):
+    upper_ports = {n.upper() for n in ports}
+    required = physical_pins | ESD_PROBES
+    probes = required | ({"RX_LEVEL"} if "RX_LEVEL" in upper_ports else set())
+    if not required <= upper_ports or not upper_ports <= probes or len(ports) != len(upper_ports):
         raise ValueError(f"Magic RC ports differ from the physical ports and tap markers: {ports}")
     if any(model in raw.lower() for model in ESD.values()):
         raise ValueError("Magic RC already includes an ESD diode model")
@@ -155,7 +156,7 @@ def simulation_view(raw, lvs):
                 links[b].add(a)
         elif kind == "X":
             nodes.update(w.upper() for w in words[1:x_node_end(words)])
-    if missing := (PROBES | PHYSICAL_PINS) - nodes:
+    if missing := (probes | physical_pins) - nodes:
         raise ValueError(f"RC export lost required physical probe nodes: {', '.join(sorted(missing))}")
     if not (counts["R"] and counts["C"] and counts["X"]):
         raise ValueError(f"expected extracted devices plus R and C, got {dict(counts)}")
@@ -170,27 +171,50 @@ def simulation_view(raw, lvs):
                 if node not in seen:
                     seen.add(node)
                     todo.extend(links[node] - seen)
-            if seen & PHYSICAL_PINS != {pin}:
+            if seen & physical_pins != {pin}:
                 raise ValueError(f"{tag}_{pin} has inconsistent extracted rail/PAD connectivity")
     models = [f"X{tag} {' '.join(f'{tag}_{p}' for p in ESD_PINS)} {model}" for tag, model in ESD.items()]
-    reduced, reductions = reduce_passives([*lines[low + 1:high], *models])
+    reduced, reductions = reduce_passives([*lines[low + 1:high], *models], physical_pins)
     return "\n".join([
         "* SG13G2 physical RC; the common return is VSSIO (VSS must be tied to it externally).",
         "* Native ESD junctions are compact models at the six physically extracted terminals.",
-        f".subckt {TOP} {' '.join(SCHEMATIC_PINS)}", *reduced, f".ends {TOP}", "",
+        f".subckt {top} {' '.join(schematic_pins)}", *reduced, f".ends {top}", "",
     ]), dict(counts), reductions
+
+
+def lvs_header(text):
+    for line in statements(text):
+        words = line.split()
+        if words and words[0].lower() == ".subckt":
+            return words[1], words[2:]
+    raise ValueError("LVS netlist has no .SUBCKT header")
+
+
+def schematic_header(path, top):
+    if path and Path(path).is_file():
+        for line in statements(Path(path).read_text()):
+            words = line.split()
+            if len(words) >= 2 and words[0].lower() == ".subckt" and words[1] == top:
+                return words[2:]
+        raise ValueError(f"schematic {path} has no .subckt {top}")
+    raise ValueError("schematic path not available")
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("directory", type=Path, help="output directory of sim/ihp130_dq_layout.sh")
     work = ap.parse_args().directory
+    basename = os.environ.get("IHP_BASENAME", "sstl2_dq")
+    lvs_text = (work / f"{basename}_extracted.cir").read_text()
+    top, lvs_pins = lvs_header(lvs_text)
+    schematic_path = os.environ.get("IHP_DQ_SCHEMATIC")
+    pins = schematic_header(schematic_path, top) if schematic_path else lvs_pins
     try:
-        deck, counts, reductions = simulation_view((work / "sstl2_dq_rc.spice").read_text(),
-                                                   (work / "sstl2_dq_extracted.cir").read_text())
+        deck, counts, reductions = simulation_view((work / f"{basename}_rc.spice").read_text(),
+                                                   lvs_text, top, pins)
     except ValueError as exc:
         ap.exit(1, f"{exc}\n")
-    target = work / "sstl2_dq_pex.spice"
+    target = work / f"{basename}_pex.spice"
     target.write_text(deck)
     print(json.dumps({"netlist": str(target), "raw_elements": counts, "reductions": reductions,
                       "esd_models": list(ESD.values())}))
