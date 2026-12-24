@@ -87,12 +87,30 @@ Pad-side terms for the current cell (ss_low worst corner, PEX, per
   pitch **< 1.0 ps** (`reports/ddr1/ihp130-pad-skew-20261130.md`).
 
 Even taking the asymmetry plus the measured 0.03 ns skew budget (TX
-worst-case pair skew rounded up) plus 0.6 ns of the PHY uncertainty
-envelope (`t_uncertainty` in the SDR contract, held as a conservative
-placeholder), consumption is ≈ 0.75 ns of 2.0 ns.
+worst-case pair skew rounded up), the DM/DQ TX-path skew added below, and
+0.6 ns of the PHY uncertainty envelope (`t_uncertainty` in the SDR contract,
+held as a conservative placeholder), consumption is ≈ 0.77 ns of 2.0 ns.
 **The write path closes at DDR1-200.** It would not close at DDR2-400
 (UI 2.5 ns, margin per side 0.75 ns) — consistent with DDR2 being explicitly
 out of scope for this pad (`docs/ARCHITECTURE.md`).
+
+### 2.1 Write per-side margin consumption (updated 2026-12-24)
+
+Per-side margin = UI/2 − tDS = 2.5 − 0.5 = **2.0 ns**.
+
+| Term | Value (ns) | Source |
+|---|---:|---|
+| DQ rise/fall asymmetry within one bit (ss_low worst) | 0.12 | §2 above / `tm2v18` probe |
+| DQ↔DQS pad skew (measured TX pair skew 7.2 ps, rounded) | 0.03 | `reports/ddr1/ihp130-pad-skew-20261130.md` |
+| **DM/DQ TX-path skew** (TX-only DM pad faster than DQ v2 TX: 19 ps rise / 14 ps fall at ss_low; TT 13 ps, FF 9 ps) | **0.02** | `reports/ddr1/ihp130-pad-restructure-20261224.md` §5, §6 residual 5; `specs/ddr1/ihp130-sstl2.yaml` `skew_budget.dm_dq_tx_path_skew` |
+| PHY uncertainty envelope (conservative placeholder) | 0.60 | SDR contract `t_uncertainty` |
+| **Total consumed** | **≈ 0.77** | |
+| Remaining of 2.0 ns | ≈ 1.23 | |
+
+The DM/DQ entry closes the previously untracked residual 5 of the
+2026-12-24 pad restructure report: DM uses the TX-only pad while DQ uses the
+restructured DQ v2 pad, so the 19/14 ps ss_low difference is now an explicit
+budget row rather than prose only.
 
 ## 3. Read path: the capture architecture absorbs absolute delay
 

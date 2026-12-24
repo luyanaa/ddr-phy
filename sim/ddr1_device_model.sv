@@ -8,7 +8,11 @@
 module ddr1_device_model #(
     parameter integer READ_DQS_JITTER_PS = 0,
     parameter integer READ_DQ_SKEW_PS = 0,
-    parameter integer READ_SSO_PS = 0
+    parameter integer READ_SSO_PS = 0,
+    // Exact (+/-1 ps) nominal BL4 DQS phase check by default, preserving the
+    // RTL bench.  Gate-level sims relax this to the DDR tDQSS window
+    // (CK/4) because the pin-level TB already enforces tDQSS.
+    parameter integer WRITE_DQS_TOL_PS = 1
 ) (
     input  wire        ck,
     input  wire        cke,
@@ -347,7 +351,8 @@ module ddr1_device_model #(
                 raise_fault(BAD_DQS, "unexpected DQS data edge without a queued WRITE");
             end else begin
                 expected_edge = wq_due[wq_head] + HALF_CK_PS * wq_beat[wq_head];
-                if ($time + 1 < expected_edge || $time > expected_edge + 1) begin
+                if ($time + WRITE_DQS_TOL_PS < expected_edge ||
+                    $time > expected_edge + WRITE_DQS_TOL_PS) begin
                     raise_fault(BAD_DQS, "write DQS edge is not at the nominal BL4 phase");
                 end else if (((wq_beat[wq_head] & 1) == 0 && dqs !== 1'b1) ||
                              ((wq_beat[wq_head] & 1) != 0 && dqs !== 1'b0)) begin
