@@ -72,7 +72,7 @@ The only usable backend today is generic_sim, which is verification-only.
 - open gate G6: clock forwarding path and read capture phase from characterized delay/PLL
 - pad.esd_verified is not true
 - phase_control.capture_modes is empty
-- Note: The characterized pad is the DDR1 SSTL-2 DQ pad; the 3.3 V LVTTL SDR pad was never built. G1 residue is ESD/TLP qualification only: powerup Hi-Z leakage is now measured on the final PEX deck (PU_OK=0 off in both OE states; worst 3.32 nA ss_low/125C, path analyzed; SPICE-level 2 kV HBM stress fails clamp and lacks a dedicated rail clamp, so esd_verified stays false). G4/G6 (delay/phase, clock forwarding signoff) are blocked on upstream ADPLL control-architecture fixes.
+- Note: The characterized pad is the DDR1 SSTL-2 DQ pad; the 3.3 V LVTTL SDR pad was never built. G1 residue is ESD/TLP qualification only: powerup Hi-Z leakage is now measured on the final PEX deck (PU_OK=0 off in both OE states; worst 6.64 nA ss_low/125C on golden v18, path analyzed; SPICE-level 2 kV HBM stress fails clamp and lacks a dedicated rail clamp, so esd_verified stays false). G4/G6 (delay/phase, clock forwarding signoff) are blocked on upstream ADPLL control-architecture fixes.
 - Existing IO library: sg13g2_io (structural reference only - library GPIO has no VREF receiver and is not this design's pad)
 - Core 1.2 V / VDDIO 2.5 V, level shifter required: True
 - Disallowed claims: 3.3 V LVTTL pad ready for tapeout, fixed-phase SDR PHY signoff, 133 MHz operation, DDR1-200 pad signoff, SSTL-2 pad ESD/TLP qualification

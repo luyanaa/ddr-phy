@@ -183,9 +183,10 @@
           "skew": "reports/ddr1/ihp130-pad-skew-20261130.md",
           "raw": "results/ihp130/pad-skew-raw-20261130/ (gitignored, persistent, SHA256SUMS)",
           "hiz_esd": "reports/ddr1/ihp130-pad-hiz-esd-20261224.md",
-          "hiz_esd_raw": "results/ihp130/pad-hiz-esd-20261224/ (gitignored, persistent, SHA256SUMS)"
+          "hiz_esd_raw": "results/ihp130/pad-hiz-esd-v18-20261224/ (golden v18, gitignored, persistent, SHA256SUMS)",
+          "hiz_esd_errata_old": "results/ihp130/pad-hiz-esd-20261224/ (first-round pre-rewire deck, retained as errata evidence)"
         },
-        "esd_basis": "no TLP/HBM qualification; SPICE-level 2 kV HBM-shaped stress shows PAD/VDDIO clamp ~29-36 V and no dedicated rail clamp; esd_verified stays false so the formal capability gate is still NO_GO"
+        "esd_basis": "no TLP/HBM qualification; SPICE-level 2 kV HBM-shaped stress on golden v18 shows PAD/VDDIO clamp ~25-34 V and no dedicated rail clamp; esd_verified stays false so the formal capability gate is still NO_GO"
       },
       "phase_control": {
         "pll_dll_available": false,
@@ -198,7 +199,7 @@
         "output-path rewiring is PEX-verified: rppd->PAD 22.4->12.5 ohm, TM1/TM2 orthogonal stack, DRC 0 violations",
         "pad propagation-delay gates are informational per the datasheet-anchored budget re-justification (2026-11-30); SSTL-2 swing gates are the hard pass/fail",
         "bit-to-bit / DQ-DQS pair skew is measured: TX 7.2 ps / RX 26.4 ps worst edge (MC N=30, ss_low, sqrt(2)*sigma), systematic layout |A-B| < 1 ps",
-        "PU_OK=0 forces the SSTL-2 DQ output off in both OE states; PAD leakage is 0.12-0.15 nA at tt/ff_high and <=3.32 nA at ss_low/125C (PEX transient; nA class, off-state PMOS subthreshold dominates, ESD junction ~pA)"
+        "PU_OK=0 forces the SSTL-2 DQ output off in both OE states; on golden v18 PEX PAD leakage is 0.24-0.30 nA at tt/ff_high and <=6.64 nA at ss_low/125C (nA class; off-state PMOS subthreshold dominates, ESD junction ~pA)"
       ]
     },
     {

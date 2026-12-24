@@ -32,7 +32,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from emit_char_pad import ROOT, SPECS, parse_measures
 from char_ihp130_sstl2 import CASES, MODEL, OSDI, SUBCKT, model_lines, pdk_root
 
-DEFAULT_NETLIST = ROOT / "results/ihp130/sstl2-dq-route-eco/sstl2_dq_pex.spice"
+DEFAULT_NETLIST = ROOT / "sch/pads/ihp130/sstl2_dq_pex_golden.spice"
 FRACTIONS = (0.0, 0.20, 0.46, 0.80, 1.0)  # tt/VDDIO=2.5V -> 0/0.5/1.15/2.0/2.5 V
 SAMPLE_EARLY_NS = 10.0
 SAMPLE_LATE_NS = 19.0
@@ -111,7 +111,7 @@ def main():
     ap.add_argument("--pdk-root")
     ap.add_argument("--cell-netlist", type=Path, default=DEFAULT_NETLIST)
     ap.add_argument("--out-dir", type=Path,
-                    default=ROOT / "results/ihp130/pad-hiz-esd-20261224")
+                    default=ROOT / "results/ihp130/pad-hiz-esd-v18-20261224")
     ap.add_argument("--case", action="append", choices=("tt", "ss_low", "ff_high"),
                     help="repeat to select corners; default all three")
     ap.add_argument("--oe", action="append", type=int, choices=(0, 1),

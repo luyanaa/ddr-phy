@@ -30,7 +30,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from emit_char_pad import ROOT, SPECS, parse_measures
 from char_ihp130_sstl2 import CASES, MODEL, OSDI, SUBCKT, model_lines, pdk_root
 
-DEFAULT_NETLIST = ROOT / "results/ihp130/sstl2-dq-route-eco/sstl2_dq_pex.spice"
+DEFAULT_NETLIST = ROOT / "sch/pads/ihp130/sstl2_dq_pex_golden.spice"
 V_HBM = 2000.0
 R_HBM = 1500.0
 T_RISE = 10e-9
@@ -99,7 +99,7 @@ def build_deck(cell, dev, pdk, mos, res, temp, vddio, corner, scenario):
         f"VHBM hbm 0 {hbm_pwl()}",
         f"RHBM hbm {node_of[sc['stress']]} {R_HBM:g}",
         ".options klu method=gear maxord=2 reltol=1e-2 abstol=1e-9 vntol=1e-4 itl4=100",
-        f".tran 1n {T_STOP*1e9:.1f}n 0 1n",
+        f".tran 0.2n {T_STOP*1e9:.1f}n 0 0.2n",
         ".meas tran i_hbm_min MIN i(vhbm) FROM=0 TO=100n",
         ".meas tran i_hbm_max MAX i(vhbm) FROM=0 TO=100n",
     ]
@@ -125,7 +125,7 @@ def main():
     ap.add_argument("--pdk-root")
     ap.add_argument("--cell-netlist", type=Path, default=DEFAULT_NETLIST)
     ap.add_argument("--out-dir", type=Path,
-                    default=ROOT / "results/ihp130/pad-hiz-esd-20261224")
+                    default=ROOT / "results/ihp130/pad-hiz-esd-v18-20261224")
     ap.add_argument("--scenario", action="append", choices=list(SCENARIOS),
                     help="repeat to select scenarios; default all four")
     ap.add_argument("--corner", default="tt", choices=("tt", "ss_low", "ff_high"))
