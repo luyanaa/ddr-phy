@@ -9,6 +9,13 @@
 // 200 ps.  The previous PLL_DCDL_TAP_BUS_PHYS (16 single cells) was only
 // about 1 ns and could not reach the 600 ps read-capture operating point.
 //
+// The harden macro path is rtl/dqs_line_macro_wrap.sv + the PEX table model;
+// this wrapper keeps the adpll_gen behavioral/physical primitive path and
+// adds MAX_TAP as a corner-programmable code ceiling (default full range).
+// Codes above MAX_TAP are saturated to MAX_TAP when selected (never an
+// out-of-range array index); with the default (1<<TAP_BITS)-1 the behavior
+// is identical to the legacy full-range wrapper.
+//
 // Handshake is the existing request/acknowledge contract:
 //   * a request is applied on the first idle SYS edge;
 //   * TAP_READY cannot assert until SETTLE_CYCLES full SYS periods have
@@ -43,7 +50,11 @@ module ddr_dqs_delay_adpll #(
     parameter integer CELLS_PER_TAP = 1,
     parameter integer CELL_PS       = 35,
     parameter integer LINE_NTAPS    = 128,
-    parameter integer LINE_IMPL     = 1
+    parameter integer LINE_IMPL     = 1,
+    // Highest selectable code (inclusive).  Default full TAP_BITS range.
+    // The IHP130 128-code macro needs 127 for FF/TT reach; an SS run should
+    // cap near 47 (5.75 ns output target) / below the 10 ns alias onset.
+    parameter integer MAX_TAP       = (1 << TAP_BITS) - 1
 ) (
     input  wire                       sys_clk, rst, update_idle,
     input  wire [LANES-1:0]           dqs_in,
@@ -56,11 +67,15 @@ module ddr_dqs_delay_adpll #(
     localparam integer CODES = 1 << TAP_BITS;
     localparam integer STAGES = FIRST_STAGE + (CODES-1)*STEP_CELLS + 1;
     localparam integer COUNT_BITS = $clog2(SETTLE_CYCLES+1);
+    localparam [TAP_BITS-1:0] MAX_TAP_CODE = TAP_BITS'(MAX_TAP);
 
     initial begin
         if (LANES < 1 || TAP_BITS < 1 || STEP_CELLS < 1 ||
             SETTLE_CYCLES < 1 || FIRST_STAGE < 0)
             $error("ddr_dqs_delay_adpll parameter out of legal range");
+        if (MAX_TAP < 0 || MAX_TAP >= CODES)
+            $error("ddr_dqs_delay_adpll: MAX_TAP=%0d out of code range 0..%0d",
+                   MAX_TAP, CODES-1);
         if (SETTLE_CYCLES > 4)
             $error("ddr_dqs_delay_adpll: SETTLE_CYCLES=%0d exceeds requirement cap 4",
                    SETTLE_CYCLES);
@@ -90,6 +105,7 @@ module ddr_dqs_delay_adpll #(
             assign code_taps[code] = chain_taps[FIRST_STAGE + code*STEP_CELLS];
         end
 
+        wire [TAP_BITS-1:0] requested_tap = tap_value[lane*TAP_BITS +: TAP_BITS];
         wire mux_out = code_taps[select_tap];
         assign dqs_capture[lane] = settled_q ? mux_out : 1'b0;
 
@@ -114,7 +130,8 @@ module ddr_dqs_delay_adpll #(
                         pending <= 1'b0;
                 end
             end else if (update_idle && tap_valid[lane]) begin
-                select_tap <= tap_value[lane*TAP_BITS +: TAP_BITS];
+                select_tap <= (requested_tap > MAX_TAP_CODE) ?
+                              MAX_TAP_CODE : requested_tap;
                 settle_left <= COUNT_BITS'(SETTLE_CYCLES);
                 pending <= 1'b1;
                 settled_q <= 1'b0;

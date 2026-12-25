@@ -6,7 +6,14 @@ module ddr1_top #(
     parameter integer TRAIN_ENABLE = 0,
     parameter integer TAP_BITS = 7,
     parameter integer DQS_TAP_CODE = 9,
-    parameter [22:0] TRAIN_ADDR = 23'h7fffff
+    parameter [22:0] TRAIN_ADDR = 23'h7fffff,
+    // Highest code the trainer sweeps / one-shot DQS_TAP_CODE clamps to.
+    // Default = full TAP_BITS range (127 for 7-bit) because the 128-code
+    // macro's FF corner needs > code 51 to reach the 4.25-5.75 ns capture
+    // target.  A corner-aware top/strap may override: SS ~47 (10 ns alias /
+    // 5.75 ns output bound), TT ~88, FF full 127.  Existing callers that
+    // omit MAX_TAP keep the legacy full-range intent for their TAP_BITS.
+    parameter integer MAX_TAP = (1 << TAP_BITS) - 1
 ) (
     input  wire        sys_clk, ck, ck90, rst,
     input  wire [0:0]  dqs_capture,
@@ -200,12 +207,14 @@ module ddr1_top #(
             ddr_dqs_train #(
                 .LANES(1), .TAP_BITS(TAP_BITS), .SAMPLES_PER_TAP(2),
                 .MIN_WINDOW(2), .TIMEOUT_CYCLES(256),
-                // SS alias-onset cap: at 100 ps/code the line reaches one
-                // bit time (5 ns) at ~code 51; higher codes sample aliased
-                // windows.  Conservative for TT/FF (65/45 ps -> wider true
-                // window).  To be driven by the TRIM_SEL corner strap when
-                // that mechanism exists (G7 open).
-                .MAX_TAP(51)
+                // Full 7-bit range by default (127).  The old fixed 51 was
+                // derived from SS ~100 ps/code reaching 5 ns, but macro PEX
+                // shows code 51 is only TT 3.37 ns / SS 5.21 ns / FF 2.27 ns
+                // at the tap (plus ~0.44-1.06 ns mux), below the 4.25-5.75 ns
+                // capture target in TT/FF.  SS still needs a corner cap
+                // (~47 for 5.75 ns output; alias onset at tap code 99) via
+                // the MAX_TAP parameter / TRIM_SEL strap when available.
+                .MAX_TAP(MAX_TAP)
             ) train (
                 .sys_clk(sys_clk), .rst(rst), .start(trainer_start),
                 .tap_valid(trainer_tap_valid), .tap_ready(dqs_tap_ready),
@@ -229,7 +238,8 @@ module ddr1_top #(
                     tap_init_valid <= 1'b0;
             end
             assign dqs_tap_valid = tap_init_valid;
-            assign dqs_tap_value = DQS_TAP_CODE;
+            assign dqs_tap_value = (DQS_TAP_CODE > MAX_TAP) ?
+                                   TAP_BITS'(MAX_TAP) : TAP_BITS'(DQS_TAP_CODE);
             assign train_busy = 1'b0;
             assign train_failed = 1'b0;
             assign trainer_tap_valid = 1'b0;

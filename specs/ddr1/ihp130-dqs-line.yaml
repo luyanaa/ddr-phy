@@ -1,0 +1,89 @@
+# SPDX-License-Identifier: Apache-2.0
+# IHP130 DDR1 DQS receive delay-line macro integration contract,
+# PEX-calibrated functional model tables, and capture-phase training budget.
+# This is a functional/phase-planning contract, not a physical signoff claim.
+schema_version: 1
+name: ihp130-dqs-line
+macro:
+  cell: dqs_line_macro
+  lef: flow/ihp130_chiptop_build/macro/dqs_line_macro.lef
+  size_um: [100.0, 80.0]
+  ports: [CLK_IN, DQS_CAPTURE, "SEL[6:0]", VPWR, VGND]
+  codes: 128
+  source_report: reports/ddr1/ihp130-dqs-line-macro-20261224.md
+  raw_archive: results/ihp130/dqs-line-macro-20261224/
+wrapper:
+  rtl: rtl/dqs_line_macro_wrap.sv
+  functional_model: rtl/dqs_line_macro_pex_model.sv
+  synthesis_mode: instantiates hardened dqs_line_macro macro
+  simulation_mode: "define DQS_LINE_USE_PEX_MODEL; CORNER 0=TT, 1=SS, 2=FF"
+  consumer_requirement: "SEL may only change while read capture is idle"
+
+# Post-PEX rise-edge measurements used by the functional model and budget.
+# Output(CORNER, code) = code0_output_ps[CORNER] + tap_rise_ps[CORNER, code].
+pex:
+  source: results/ihp130/dqs-line-macro-20261224/analysis/{tap_results_clean.json,out_results.json}
+  code0_output_ps: {tt: 654, ss: 1062, ff: 441}
+  tap_range_ps: {tt: 8339, ss: 12900, ff: 5626}
+  output_span_ps: {tt: 8303, ss: 12858, ff: 5598}
+  output_max_ps: {tt: 8958, ss: 13921, ff: 6039}
+  mean_step_ps: {tt: 65.66, ss: 101.58, ff: 44.30}
+  worst_step_ps: {tt: 82.44, ss: 129.10, ff: 55.30}
+  first_step_dnl_pct: {tt: -11.71, ss: -18.12, ff: -4.75}
+  ss_alias_onset_tap_code: 99          # tap delay crosses 10 ns DQS period
+  sdf_vs_pex_chain_ratio: {tt: 0.807, ss: 0.778, ff: 0.835}  # SDF is 20-29% fast
+
+# GLS-derived capture phase requirement (reports/ddr1/ihp130-gls-20261224.md).
+capture_budget:
+  source_report: reports/ddr1/ihp130-gls-20261224.md
+  tDQSCK_ps: 750
+  target_center_ps: 5000
+  target_window_ps: [4250, 5750]       # 5000 +/- 750
+  core_dq_to_capture_ps:
+    fast: [1370, 1865]
+    typ: [2047, 2791]
+    slow: [3282, 4474]
+  dqs_capture_tree_ps: [334, 338]
+  gls_pass_witness_capture_delay_ps: 5000
+  gls_pass_matrix: "27/27 (3 SDF x 3 CK x 3 tDQSCK) at 5000 ps"
+
+# Training search window: the line must be able to place DQS_CAPTURE (absolute
+# at the macro output) inside the 4.25-5.75 ns window despite the code-0 mux
+# baseline.  Codes below are for output = code0 baseline + PEX tap rise table
+# (~+/-1 code uncertainty from code-dependent mux overhead).
+training:
+  target_absolute_ps: [4250, 5750]
+  line_delay_formula: "code0_output_ps[corner] + tap_rise_ps[corner, code]"
+  code_nominal_5ns: {tt: 66, ss: 39, ff: 103}
+  code_in_target: {                    # codes covering 4.25..5.75 ns absolute
+    tt: {low_4250: 55, high_5750: 78, recommended_max_tap: 88},
+    ss: {low_4250: 32, high_5750: 46, recommended_max_tap: 47},
+    ff: {low_4250: 86, high_5750: 120, recommended_max_tap: 127}
+  }
+  default_max_tap:
+    value: 127                         # (1 << TAP_BITS) - 1 for TAP_BITS=7
+    reason: "FF needs code >51 (code 51 output ~2.71 ns) and code ~120 for 5.75 ns"
+  corner_adaptive_cap:
+    required: true
+    ss: 47                             # keeps below 10 ns alias and covers 5.75 ns target
+    tt: 88                             # target-bound cap; full 127 is alias-safe (8.96 ns max)
+    ff: 127                            # full chain required to reach 5.75 ns
+    mechanism: "ddr1_top MAX_TAP parameter now; TRIM_SEL corner strap later (G7)"
+  old_cap_51_check:
+    tt_output_ps: 4022                 # below 4.25 ns window low edge
+    ss_output_ps: 6269                 # above 5.75 ns window high edge
+    ff_output_ps: 2714                 # far below 5.0 ns center
+    verdict: "code 51 cannot cover the 4.25-5.75 ns target at any corner"
+
+span_gap:
+  requirement_span_ps: 5750
+  ff_usable_span_ps: 5598              # code127 - code0 output at FF PEX
+  shortfall_ps: 152
+  ff_absolute_max_ps: 6039
+  headroom_over_5750_ps: 289
+  disposition: >-
+    Accept the 152 ps span shortfall: the required quantity is absolute
+    capture phase 4.25-5.75 ns, not span from zero, and FF absolute maximum
+    (6.039 ns) covers the top target with 0.289 ns headroom.  Adding load
+    cells to extend span would require re-PEX and re-checking the SS 200 ps
+    step limit (current worst 129.1 ps) for no target-coverage benefit.
