@@ -1,0 +1,163 @@
+# IHP130 DDR1 chip assembly — core↔pad routing pass (2026-12-26)
+
+Status: **global-route chip assembly + connectivity evidence**.  Detailed
+route / DRC / LVS / PDN / EMIR are **not** signoff and were not completed.
+
+Inputs (already validated, not re-derived):
+
+- Hardened core: `flow/runs/ihp130-ddr1_top-v2/final/`
+  (`nl/ddr1_top.nl.v`, 647.055 × 665.775 µm).
+- Pad-ring GDS: `results/ihp130/padring-gds-20261225/ihp130_padring.gds`
+  (1680 µm, 52 cells, DRC/LVS clean standalone).
+- Pad / delay macro LEFs: `flow/ihp130_chiptop_build/macro/*.lef`.
+- Floorplan draft: `flow/ihp130_chiptop_build/chiptop_floorplan_draft.def`
+  (54 components: core + 52 pads + `dqs_line_macro`).
+
+## 0. SDC 0.069 recheck (core only, no re-PnR)
+
+Method: same `OpenROAD.STAPostPNR` corner script as the v3 recheck, on the
+same final v2 core netlist + SPEF, with `CHANNEL_SKEW` updated from 0.068 to
+0.069 ns in `flow/ddr1_top_realio_pkg.sdc`.  Raw logs:
+`results/ihp130/chipasm-20261226/sta-0.069/`.
+
+| Corner | v3 setup WNS (ns) | v4 (0.069) setup WNS (ns) | Δ setup (ns) | v3 hold WNS (ns) | v4 (0.069) hold WNS (ns) | Δ hold (ns) |
+|---|---:|---:|---:|---:|---:|---:|
+| `nom_fast_1p32V_m40C` | `+1.650761` | `+1.649761` | `-0.001000` | `+0.084637` | `+0.083637` | `-0.001000` |
+| `nom_slow_1p08V_125C` | `+0.858701` | `+0.857701` | `-0.001000` | `+0.414882` | `+0.413882` | `-0.001000` |
+| `nom_typ_1p20V_25C` | `+1.362384` | `+1.361384` | `-0.001000` | `+0.202429` | `+0.201429` | `-0.001000` |
+
+All three corners still have **TNS = 0**, **setup/hold violation count = 0**,
+and **max slew / fanout / cap violation count = 0**.  The 1 ps WNS shift is
+exactly the 0.068→0.069 ns channel-skew bump.  **No new violations.**
+
+## 1. Core abstract LEF
+
+The hardened core already has a `magic-writelef` abstract at
+`flow/runs/ihp130-ddr1_top-v2/final/lef/ddr1_top.lef` (161 pins).  For the
+router we additionally generated an OpenROAD `write_abstract_lef` view of the
+final core DEF and removed the OBS rectangles that overlap core pin shapes:
+
+- `flow/ihp130_chiptop_build/macro/ddr1_top_abstract.lef`
+- 161 pins, size 647.055 × 665.775 µm.
+
+This is an integration abstract, not a signoff LEF.
+
+## 2. Chip assembly netlist
+
+`flow/ihp130_chiptop_build/emit_chip_asm.py` generates a linkable Verilog
+netlist from the floorplan draft DEF and the ring metadata:
+
+- `flow/ihp130_chiptop_build/ddr1_chip_asm.v` (source netlist)
+- `flow/ihp130_chiptop_build/ddr1_chip_asm_flat.v` (Yosys-flat form used by
+  OpenROAD `link_design`)
+
+It instantiates:
+
+- `ddr1_top` hardened core macro,
+- 52 pad-cell macros from the 1680 µm ring (32 signal + 16 power + 4 corner),
+- 1 `dqs_line_macro` DQS delay macro.
+
+Board/system-side signals (`sys_clk`, `ck`, `ck90`, `rst`, `cmd_*`, `w_*`,
+`r_*`, status outputs) are **not** routed in this pass and are left
+unconnected in the core instance; they are not part of the core↔pad signal
+set.  Pad macro `OE` / `PU_OK` are tied to the `vddio` power net as a
+structural placeholder; a later batch should drive them from the real board
+or wrapper logic.
+
+## 3. Assembly / global route
+
+OpenROAD script: `flow/ihp130_chiptop_build/chipasm_global_route.tcl`.
+
+Steps performed:
+
+1. Read tech LEF + core abstract LEF + `dqs_line_macro.lef` + the 8 pad-cell
+   LEFs.
+2. `read_verilog` the assembly netlist, `link_design ihp130_chiptop_floorplan`.
+3. `read_def -floorplan_initialize` the floorplan draft (54 components).
+4. Mark `vdd` / `vddio` as `POWER` and `vss` / `vssio` as `GROUND`, and set
+   them `special` so the signal router does not try to route them.
+5. `make_tracks`, `set_routing_layers -signal Metal1-TopMetal2`, and
+   `set_macro_extension 2`.
+6. `global_route -congestion_iterations 30 -allow_congestion -verbose`.
+7. `write_def` / `write_db` the global-route result.
+
+Result (from `chipasm_global_route.log`):
+
+- **51 nets routed**, 696 vias, total wirelength 91425 µm.
+- Final congestion: **0 overflow** on every layer
+  (Metal1..TopMetal2 all 0 / 0 / 0).
+- Global route runtime 4 s.
+- Output: `results/ihp130/chipasm-20261226/chipasm_global_route.def`
+  and `chipasm_global_route.odb`.
+
+## 4. Core↔pad connectivity evidence
+
+The same OpenROAD log dumps, for every net with core / pad / macro iterms,
+how many of each are attached:
+
+- **51 signal nets** total in the assembly netlist.
+- **44 core↔pad signal nets** have both a core iterm and a pad iterm:
+  `dq_i[0..7]`, `dq_o[0..7]`, `dq_oe`, `dm`, `dqs_o`, `dqs_oe`, `pad_ck`,
+  `pad_ck_n`, `cke`, `cs_n`, `ras_n`, `cas_n`, `we_n`, `a[0..12]`,
+  `ba[0..1]`.
+- **4 core↔macro-only signal nets** connect the core to the DQS delay macro
+  but not directly to a pad: `dqs_capture`, `dqs_tap_value[0..6]`.
+- **1 pad↔macro-only signal net** connects the DQS pad receiver to the DQS
+  delay macro input: `dqs_pad_in`.
+- Power/reference nets are present in the netlist but were not routed:
+  `vdd` (core + 42 pad + 1 macro iterms), `vss` (core + 10 pad + 1 macro),
+  `vddio` (111 pad iterms), `vssio` (46 pad iterms).
+- This is **connectivity evidence at the netlist/ODB level**, not a
+  DRC/LVS signoff.  It does not prove the physical route is DRC-clean.
+
+## 5. Detailed-route / DRC status
+
+A `detailed_route` attempt is archived as
+`results/ihp130/chipasm-20261226/chipasm_detailed_route_attempt.log`.  It
+fails at the router's grid check:
+
+```
+[ERROR DRT-0416] Term OUT contains offgrid pin shape.
+Pin shape ( 162740 24737 ) ( 163260 25257 ) is not a multiple of the
+manufacturing grid 5.
+```
+
+Cause: the pad-cell LEFs expose pins on Metal5 at 1 nm-granularity
+coordinates; after the ring orientations and placements, several absolute
+pin shapes are not multiples of the 5 nm manufacturing grid, so
+TritonRoute refuses to route them.
+
+**Consequence**: no detailed route, no DRC report, no LVS.  This pass is
+therefore **global-route + connectivity evidence only**.
+
+## 6. PDN status
+
+Power nets (`vdd`, `vss`, `vddio`, `vssio`) are connected in the netlist and
+marked special, but **no PDN was generated or stitched**.  The ring rails and
+the core PDN are not yet physically connected.  This is the next batch:
+
+- generate a chip-level PDN that ties the ring rails to the core `VPWR` /
+  `VGND` pins and the DQS macro `VPWR` / `VGND` pins,
+- then run IR/EM analysis.
+
+## 7. Archive
+
+- `results/ihp130/chipasm-20261226/`
+  - `sta-0.069/` (3-corner core STA recheck with 0.069 ns channel skew)
+  - `ddr1_chip_asm.v`, `ddr1_chip_asm_flat.v`
+  - `ddr1_top_abstract.lef`
+  - `chipasm_global_route.def`, `chipasm_global_route.odb`
+  - `chipasm_global_route.log`
+  - `chipasm_detailed_route_attempt.log`
+  - `README.md`, `SHA256SUMS`
+
+Tracked changes in this pass:
+
+- `flow/ddr1_top_realio_pkg.sdc` (`CHANNEL_SKEW` 0.068 → 0.069, validated).
+- `flow/ihp130_chiptop_build/emit_chip_asm.py`
+- `flow/ihp130_chiptop_build/ddr1_chip_asm.v`
+- `flow/ihp130_chiptop_build/ddr1_chip_asm_flat.v`
+- `flow/ihp130_chiptop_build/macro/ddr1_top_abstract.lef`
+- `flow/ihp130_chiptop_build/chipasm_global_route.tcl`
+- `flow/ihp130_chiptop_build/chipasm_detailed_route_attempt.tcl`
+- this report.

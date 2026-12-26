@@ -13,7 +13,10 @@ set tCK 10.000
 set tSYS 20.000
 set tUNC_SETUP 0.200
 set tUNC_HOLD 0.050
-set CHANNEL_SKEW 0.068
+# Updated 0.068 -> 0.069 for the 1.68 mm QFN48 die re-extraction: package
+# pin-to-pin skew 17.51 ps + board 31 ps + connector SSN 20 ps = 68.51 ps
+# total (reports/ddr1/ihp130-qfn48-1680-20261226.md).
+set CHANNEL_SKEW 0.069
 
 # CK is the board clock; sys_clk is the half-rate controller clock and ck90
 # is the 90-degree PHY clock. They are related, not asynchronous groups.

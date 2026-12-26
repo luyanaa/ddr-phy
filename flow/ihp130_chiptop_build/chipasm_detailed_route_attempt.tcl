@@ -1,0 +1,31 @@
+# Attempt detailed_route on the chip assembly.  This is expected to fail on
+# the current pad-cell LEFs because the pad pin shapes are off the 5 nm
+# manufacturing grid after orientation transforms; recorded for evidence.
+set PDK /home/yanlu/.ciel/ciel/ihp-sg13/versions/89d42ee6d2fd9b50b86a1aada6fee6673c3e6008/ihp-sg13g2
+set ROOT /home/yanlu/ddr-phy
+read_lef $PDK/libs.ref/sg13g2_stdcell/lef/sg13g2_tech.lef
+read_lef $ROOT/flow/ihp130_chiptop_build/macro/ddr1_top_abstract.lef
+read_lef $ROOT/flow/ihp130_chiptop_build/macro/dqs_line_macro.lef
+foreach f {ihp130_sstl2_dq ihp130_sstl2_tx ihp130_pad_vddio ihp130_pad_vssio ihp130_pad_vdd ihp130_pad_vss ihp130_pad_vref ihp130_pad_corner} {
+    read_lef $ROOT/flow/ihp130_chiptop_build/macro/$f.lef
+}
+read_verilog $ROOT/flow/ihp130_chiptop_build/ddr1_chip_asm_flat.v
+link_design ihp130_chiptop_floorplan
+read_def -floorplan_initialize $ROOT/flow/ihp130_chiptop_build/chiptop_floorplan_draft.def
+set block [ord::get_db_block]
+foreach n [$block getNets] {
+    set name [$n getName]
+    if { $name eq "vdd" || $name eq "vddio" } {
+        $n setSigType POWER
+        $n setSpecial
+    } elseif { $name eq "vss" || $name eq "vssio" } {
+        $n setSigType GROUND
+        $n setSpecial
+    }
+}
+make_tracks
+set_routing_layers -signal Metal1-TopMetal2 -clock Metal1-TopMetal2
+set_macro_extension 2
+set_thread_count 4
+global_route -congestion_iterations 30 -allow_congestion -verbose
+detailed_route -droute_end_iter 64 -or_seed 42 -verbose 1 -output_drc $ROOT/results/ihp130/chipasm-20261226/chipasm_drc.rpt
