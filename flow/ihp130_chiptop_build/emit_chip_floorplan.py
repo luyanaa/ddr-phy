@@ -71,8 +71,11 @@ def main():
     core_x = snap5((1680000 - core_w) / 2)
     core_y = snap5((1680000 - core_h) / 2)
     A(f'    - u_core ddr1_top + PLACED ( {core_x} {core_y} ) N ;')
-    # DQS delay macro sits just above the guard ring, under the DQS pad.
-    A('    - u_dqs_delay_macro dqs_line_macro + PLACED ( 551365 1385000 ) N ;')
+    # DQS delay macro sits inside the guard-ring top margin, under the DQS
+    # pad.  It cannot sit between the guard ring (y=1380) and the pad inner
+    # edge (y~1471): the four TM2 power rails occupy y=1404..1462 and the
+    # macro's TM2 VPWR/VGND straps would short to the wrong rails.
+    A('    - u_dqs_delay_macro dqs_line_macro + PLACED ( 551365 1285000 ) N ;')
     A('END COMPONENTS')
     A('END DESIGN')
     OUT.write_text('\n'.join(lines) + '\n')

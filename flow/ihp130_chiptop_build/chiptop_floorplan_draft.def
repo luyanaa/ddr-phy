@@ -56,6 +56,6 @@ COMPONENTS 54 ;
     - u_pad_47 ihp130_sstl2_tx + PLACED ( 362360 1515400 ) N ;
     - u_pad_48 ihp130_sstl2_tx + PLACED ( 237480 1515400 ) N ;
     - u_core ddr1_top + PLACED ( 516470 507110 ) N ;
-    - u_dqs_delay_macro dqs_line_macro + PLACED ( 551365 1385000 ) N ;
+    - u_dqs_delay_macro dqs_line_macro + PLACED ( 551365 1285000 ) N ;
 END COMPONENTS
 END DESIGN

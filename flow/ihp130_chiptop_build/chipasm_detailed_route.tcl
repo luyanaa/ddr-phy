@@ -25,7 +25,10 @@ foreach n [$block getNets] {
 }
 make_tracks
 make_rows -core_area {300.0 300.0 1380.0 1380.0} -site CoreSite
-set_routing_layers -signal Metal1-TopMetal2 -clock Metal1-TopMetal2
+# Ring top-level power metal is not in the ODB; add it as routing
+# obstructions so signal routes never short ring power geometry.
+source $ROOT/flow/ihp130_chiptop_build/ring_obstructions.tcl
+set_routing_layers -signal Metal1-Metal5 -clock Metal1-Metal5
 set_macro_extension 2
 set_thread_count 4
 global_route -congestion_iterations 30 -allow_congestion -verbose
