@@ -1,0 +1,88 @@
+{
+  "package": {
+    "l_nh": [
+      2.2818,
+      3.1574
+    ],
+    "r_ohm": [
+      0.11176,
+      0.14669
+    ],
+    "c_pf": 0.1,
+    "flight_l_over_50_ps": [
+      45.64,
+      63.15
+    ],
+    "flight_sqrt_lc_ps": [
+      15.105628090218561,
+      17.76907425838499
+    ],
+    "pin_to_pin_flight_skew_ps": 17.509999999999998
+  },
+  "board": {
+    "stackup": "4-layer FR4, 50 ohm microstrip",
+    "trace_len_mm": 25.0,
+    "eps_eff": 3.4,
+    "tpd_ps_per_mm": 6.2,
+    "length_mismatch_mm_max": 5.0,
+    "connector_ssn_ps": 20.0,
+    "flight_ps": 155.0,
+    "length_mismatch_skew_ps": 31.0
+  },
+  "channel_budget": {
+    "absolute_flight_ps": 218.15,
+    "matched_flight_cancels": true,
+    "skew_terms_ps": {
+      "package_pin_to_pin": 17.509999999999998,
+      "board_length_mismatch": 31.0,
+      "connector_ssn": 20.0
+    },
+    "total_skew_ps": 68.50999999999999,
+    "fraction_ui_133mhz": 0.009134666666666666,
+    "fraction_ui_166mhz": 0.011418333333333332
+  },
+  "sdc_recommendation": {
+    "pkg_flight_ns": 0.063,
+    "channel_skew_ns": 0.069,
+    "note": "add channel_skew to read/write uncertainty unless DQS training removes it"
+  },
+  "meta": {
+    "source": "reports/ddr1/qfn48_pkg_rlc_1680.json",
+    "model": "first-order package RLC + estimated FR4 board; not IBIS/3D EM",
+    "signoff": false
+  },
+  "sdc_comparison": {
+    "sdc_pkg_flight_ns": 0.066,
+    "sdc_channel_skew_ns": 0.068,
+    "budget_pkg_flight_ns": 0.063,
+    "pkg_flight_delta_ns": -0.003,
+    "pkg_flight_margin_ns": 0.003,
+    "pkg_flight_holds": true,
+    "budget_channel_skew_ns": 0.069,
+    "channel_skew_delta_ns": 0.001,
+    "channel_skew_margin_ns": -0.001,
+    "channel_skew_holds": false,
+    "note": "comparison uses worst-case package L/50 flight and total channel skew"
+  },
+  "baseline_comparison": {
+    "baseline_source": "reports/ddr1/qfn48_pkg_rlc_rebalanced.json",
+    "baseline_package_l_nh": [
+      2.4527,
+      3.2933
+    ],
+    "baseline_package_r_ohm": [
+      0.11871,
+      0.15199
+    ],
+    "baseline_package_flight_ps": [
+      49.05,
+      65.87
+    ],
+    "baseline_pin_to_pin_skew_ps": 16.820000000000007,
+    "delta_l_max_nh": -0.1359,
+    "delta_r_max_ohm": -0.0053,
+    "delta_flight_max_ps": -2.72,
+    "delta_pin_to_pin_skew_ps": 0.69,
+    "delta_total_skew_ps": 0.69
+  }
+}

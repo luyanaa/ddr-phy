@@ -287,7 +287,7 @@ def write_bondplan_md(rows, leads, crossings, out, die_um):
     gaps = [r["min_gap_um"] for r in rows]
     skews = [r["skew_deg"] for r in rows]
     lines = [
-        "# Bondplan Report - qfn48 rebalanced 1.4 mm die v.0.1",
+        f"# Bondplan Report - qfn48 rebalanced {die_um/1000:.2f} mm die v.0.1",
         "",
         "Geometric replan (`scripts/replan_qfn48.py`); `run_bondplan.py` and",
         "`EP_PACKAGES_08022018.gds` were unavailable in this workspace.",
