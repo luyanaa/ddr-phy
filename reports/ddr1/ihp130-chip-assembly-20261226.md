@@ -246,3 +246,84 @@ Tracked changes in this update:
 - `flow/ihp130_chiptop_build/chipasm_detailed_route.tcl` (new)
 - `flow/ihp130_chiptop_build/chipasm_pdn.tcl` (new)
 - this report.
+
+---
+
+# 2026-12-26 update 2 — antenna fixed, top-level GDS DRC, IR/EM attempt
+
+## 13. Antenna fix
+
+The earlier single `dqs_tap_value[6]` antenna violation was closed by
+inserting the IHP SG13G2 antenna cell `sg13g2_antennanp` into the core
+area and re-routing:
+
+- `flow/ihp130_chiptop_build/chipasm_detailed_route.tcl` now creates rows over
+  the core area (`make_rows -core_area {300.0 300.0 1380.0 1380.0}`),
+  runs `global_route`, `repair_antennas sg13g2_antennanp`, then
+  `detailed_route` and `check_antennas`.
+
+Result:
+
+```
+[INFO ANT-0002] Found 0 net violations.
+[INFO ANT-0001] Found 0 pin violations.
+```
+
+The antenna diodes are placed inside the guard-ring gap between the
+guard ring and the DQ pad edge (`chipasm_detailed_route.def` contains two
+`sg13g2_antennanp` instances).
+
+## 14. Top-level GDS DRC (assembly)
+
+The assembly detailed-route DEF was streamed out to GDS and run through
+KLayout SG13G2 DRC (`main` deck, no recommended rules):
+
+- input: `results/ihp130/chipasm-20261226/chipasm_detailed_route.klayout.gds`
+- top cell: `ihp130_chiptop_floorplan`
+- report: `results/ihp130/chipasm-20261226/klayout_drc/chipasm_drc.lyrdb`
+- summary: `klayout_drc/chipasm_drc_summary.json`
+
+**14487 DRC items** total, dominated by contact/gate spacing rules
+(`Cnt.b 6738`, `CntB.a 1953`, `CntB.h1 1442`, `CntB.a1 1253`, `Cnt.g1 576`,
+`Cnt.g2 446`, `V1.b 628`, `Cnt.d 539`, etc.).
+
+This is **not** a signoff and is dominated by pad-cell GDS geometry and
+routing interactions; the standalone pad-ring GDS is DRC-clean.  A later
+batch must merge the pad-ring GDS directly into the assembly or trim the
+pad-cell GDS to reduce these.
+
+## 15. IR / EM attempt
+
+`analyze_power_grid -net vdd -source_type FULL` on the partial PDN still
+fails with
+
+```
+[ERROR PSM-0069] Check connectivity failed on vdd.
+```
+
+because many pad-cell `VDD`/`VSS` pins and the DQS macro `VPWR`/`VGND` pins
+are not yet connected by PDN geometry.  Therefore **no IR/EM numbers are
+reported**.
+
+## 16. What was not done (updated boundary)
+
+- `VDDIO` / `VSSIO` PDN stitching is still not geometrically complete.
+  OpenROAD's `pdngen` does not support a second voltage domain in this
+  macro-only assembly; the pad-ring GDS must be merged into the assembly or
+  a manual Metal5/TM2 strap must be created.
+- Full-chip LVS is not done.  The assembly has pad macros + core macro and
+  no flat netlist to compare against.
+- No EM/IR signoff numbers.
+
+## 17. Updated archive
+
+- `results/ihp130/chipasm-20261226/`
+  - `chipasm_detailed_route.def` / `.odb` / `.log`
+  - `chipasm_detailed_route.klayout.gds`
+  - `chipasm_drc.rpt` (empty = 0 DRC)
+  - `chipasm_antenna.rpt` (0 violations)
+  - `chipasm_pdn.def` / `.odb` / `.log`
+  - `chipasm_global_route.def` / `.odb` / `.log`
+  - `klayout_drc/chipasm_drc.lyrdb` / `chipasm_drc_summary.json` / `chipasm_drc.log`
+  - `sta-0.069/`
+  - `README.md`, `SHA256SUMS`
