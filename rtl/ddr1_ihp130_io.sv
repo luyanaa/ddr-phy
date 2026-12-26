@@ -77,7 +77,6 @@ module ddr1_ihp130_io #(
     wire        dq_oe_int, dqs_capture_int, dqs_pad_i;
     wire        read_capture_busy_int;
     wire        dqs_tap_ready_line;
-    wire        dqs_tap_error;
 
     ddr1_top #(
         .TRAIN_ENABLE(TRAIN_ENABLE), .TAP_BITS(TAP_BITS),
@@ -190,21 +189,21 @@ module ddr1_ihp130_io #(
         .VREF(VREF), .PU_OK(PU_OK), .DQ_I()
     );
 
-    // Repaired adpll_gen DDR1 DQS line: 128 x 1 fine cell per tap (IHP130
-    // measured sizing — 2 cells/tap breaks the SS 200 ps step limit),
-    // 7-bit code, output settle gate.  The old ideal #delay is removed.
-    // update_idle is asserted only when no read burst is in flight and
-    // neither DQ nor DQS is being driven.
-    ddr_dqs_delay_adpll #(
-        .LANES(1), .TAP_BITS(TAP_BITS), .FIRST_STAGE(0), .STEP_CELLS(1),
-        .SETTLE_CYCLES(2), .CELLS_PER_TAP(1), .CELL_PS(DQS_LINE_CELL_PS),
-        .LINE_NTAPS(128), .LINE_IMPL(DQS_LINE_IMPL)
+    // IHP130 hardened DQS receive delay macro (128 taps, 7-bit code).
+    // The macro wrapper owns only the analog delay path; the consumer here
+    // owns the update-idle gating and settle handshake (see
+    // rtl/dqs_line_macro_wrap.sv header).  SEL is only changed while the
+    // read path is idle; dqs_tap_ready is the one-shot acknowledge for the
+    // DQS_TAP_CODE / trainer request, not a macro port.
+    wire dqs_line_update_idle = !read_capture_busy_int && !dqs_oe_int && !dq_oe_int;
+    assign dqs_tap_ready_line = dqs_line_update_idle && dqs_tap_valid;
+
+    dqs_line_macro_wrap #(
+        .CORNER(0)
     ) u_dqs_delay (
-        .sys_clk(sys_clk), .rst(rst),
-        .update_idle(!read_capture_busy_int && !dqs_oe_int && !dq_oe_int),
-        .dqs_in(dqs_pad_i), .dqs_capture(dqs_capture_int),
-        .tap_valid(dqs_tap_valid), .tap_value(dqs_tap_value),
-        .tap_ready(dqs_tap_ready_line), .tap_error(dqs_tap_error)
+        .CLK_IN(dqs_pad_i),
+        .DQS_CAPTURE(dqs_capture_int),
+        .SEL(dqs_tap_value)
     );
 
     assign DQ_OE  = dq_oe_int;

@@ -1,0 +1,324 @@
+[
+  {
+    "cell": "ihp130_sstl2_dq",
+    "source": "/home/yanlu/ddr-phy/results/ihp130/padring-restructure-20261224/dq/pipe/sstl2_dq.gds",
+    "lef": "/home/yanlu/ddr-phy/flow/ihp130_chiptop_build/macro/ihp130_sstl2_dq.lef",
+    "bbox_nm": [
+      -16730,
+      -4900,
+      106150,
+      204200
+    ],
+    "size_um": [
+      122.88,
+      209.1
+    ],
+    "pins": {
+      "IN": [
+        23340,
+        -3560,
+        23860,
+        -3040
+      ],
+      "OE": [
+        56740,
+        -3560,
+        57260,
+        -3040
+      ],
+      "OUT": [
+        6740,
+        -3560,
+        7260,
+        -3040
+      ],
+      "PAD": [
+        17900,
+        202000,
+        19100,
+        203200
+      ],
+      "PU_OK": [
+        61240,
+        -3560,
+        61760,
+        -3040
+      ],
+      "VDD": [
+        27900,
+        -3900,
+        29100,
+        -2700
+      ],
+      "VDDIO": [
+        52200,
+        201500,
+        54400,
+        203700
+      ],
+      "VREF": [
+        22340,
+        -3560,
+        22860,
+        -3040
+      ],
+      "VSSIO": [
+        44155,
+        202385,
+        45445,
+        202815
+      ]
+    }
+  },
+  {
+    "cell": "ihp130_sstl2_tx",
+    "source": "/home/yanlu/ddr-phy/results/ihp130/padring-restructure-20261224/tx/pipe/sstl2_tx.gds",
+    "lef": "/home/yanlu/ddr-phy/flow/ihp130_chiptop_build/macro/ihp130_sstl2_tx.lef",
+    "bbox_nm": [
+      -16730,
+      -4900,
+      106150,
+      159700
+    ],
+    "size_um": [
+      122.88,
+      164.6
+    ],
+    "pins": {
+      "OE": [
+        55740,
+        -3560,
+        56260,
+        -3040
+      ],
+      "OUT": [
+        6740,
+        -3560,
+        7260,
+        -3040
+      ],
+      "PAD": [
+        17500,
+        157500,
+        18700,
+        158700
+      ],
+      "PU_OK": [
+        63740,
+        -3560,
+        64260,
+        -3040
+      ],
+      "VDD": [
+        30400,
+        -3900,
+        31600,
+        -2700
+      ],
+      "VDDIO": [
+        44900,
+        157000,
+        47100,
+        159200
+      ],
+      "VSSIO": [
+        52955,
+        157885,
+        54245,
+        158315
+      ]
+    }
+  },
+  {
+    "cell": "ihp130_pad_vddio",
+    "source": "/home/yanlu/ddr-phy/results/ihp130/padring-assembly-20261224/cells/ihp130_pad_vddio.gds",
+    "lef": "/home/yanlu/ddr-phy/flow/ihp130_chiptop_build/macro/ihp130_pad_vddio.lef",
+    "bbox_nm": [
+      -4800,
+      -5500,
+      45200,
+      89140
+    ],
+    "size_um": [
+      50.0,
+      94.64
+    ],
+    "pins": {
+      "VDDIO": [
+        30300,
+        81340,
+        32500,
+        83540
+      ],
+      "VSSIO": [
+        1000,
+        -4100,
+        3800,
+        -1300
+      ]
+    }
+  },
+  {
+    "cell": "ihp130_pad_vssio",
+    "source": "/home/yanlu/ddr-phy/results/ihp130/padring-assembly-20261224/cells/ihp130_pad_vssio.gds",
+    "lef": "/home/yanlu/ddr-phy/flow/ihp130_chiptop_build/macro/ihp130_pad_vssio.lef",
+    "bbox_nm": [
+      -4800,
+      -5500,
+      45200,
+      89140
+    ],
+    "size_um": [
+      50.0,
+      94.64
+    ],
+    "pins": {
+      "VDDIO": [
+        1000,
+        -3800,
+        3200,
+        -1600
+      ],
+      "VSSIO": [
+        30000,
+        81040,
+        32800,
+        83840
+      ]
+    }
+  },
+  {
+    "cell": "ihp130_pad_vdd",
+    "source": "/home/yanlu/ddr-phy/results/ihp130/padring-assembly-20261224/cells/ihp130_pad_vdd.gds",
+    "lef": "/home/yanlu/ddr-phy/flow/ihp130_chiptop_build/macro/ihp130_pad_vdd.lef",
+    "bbox_nm": [
+      -4800,
+      -4900,
+      45200,
+      62600
+    ],
+    "size_um": [
+      50.0,
+      67.5
+    ],
+    "pins": {
+      "VDD": [
+        30600,
+        55700,
+        32200,
+        57300
+      ],
+      "VSS": [
+        1000,
+        -3500,
+        2600,
+        -1900
+      ]
+    }
+  },
+  {
+    "cell": "ihp130_pad_vss",
+    "source": "/home/yanlu/ddr-phy/results/ihp130/padring-assembly-20261224/cells/ihp130_pad_vss.gds",
+    "lef": "/home/yanlu/ddr-phy/flow/ihp130_chiptop_build/macro/ihp130_pad_vss.lef",
+    "bbox_nm": [
+      -4800,
+      -4900,
+      45200,
+      62600
+    ],
+    "size_um": [
+      50.0,
+      67.5
+    ],
+    "pins": {
+      "VDD": [
+        1000,
+        -3500,
+        2600,
+        -1900
+      ],
+      "VSS": [
+        30600,
+        55700,
+        32200,
+        57300
+      ]
+    }
+  },
+  {
+    "cell": "ihp130_pad_vref",
+    "source": "/home/yanlu/ddr-phy/results/ihp130/padring-assembly-20261224/cells/ihp130_pad_vref.gds",
+    "lef": "/home/yanlu/ddr-phy/flow/ihp130_chiptop_build/macro/ihp130_pad_vref.lef",
+    "bbox_nm": [
+      -4800,
+      -5500,
+      45200,
+      118280
+    ],
+    "size_um": [
+      50.0,
+      123.78
+    ],
+    "pins": {
+      "VDDIO": [
+        4500,
+        -3800,
+        6700,
+        -1600
+      ],
+      "VREF": [
+        30800,
+        110980,
+        32000,
+        112180
+      ],
+      "VSSIO": [
+        1000,
+        -4100,
+        3800,
+        -1300
+      ]
+    }
+  },
+  {
+    "cell": "ihp130_pad_corner",
+    "source": "/home/yanlu/ddr-phy/results/ihp130/padring-assembly-20261224/cells/ihp130_pad_corner.gds",
+    "lef": "/home/yanlu/ddr-phy/flow/ihp130_chiptop_build/macro/ihp130_pad_corner.lef",
+    "bbox_nm": [
+      2700,
+      2700,
+      97900,
+      97900
+    ],
+    "size_um": [
+      95.2,
+      95.2
+    ],
+    "pins": {
+      "VDD": [
+        18500,
+        79900,
+        96000,
+        81500
+      ],
+      "VDDIO": [
+        10800,
+        87000,
+        96000,
+        89200
+      ],
+      "VSS": [
+        15000,
+        83400,
+        96000,
+        85000
+      ],
+      "VSSIO": [
+        6000,
+        91200,
+        96000,
+        94000
+      ]
+    }
+  }
+]
