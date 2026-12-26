@@ -161,3 +161,88 @@ Tracked changes in this pass:
 - `flow/ihp130_chiptop_build/chipasm_global_route.tcl`
 - `flow/ihp130_chiptop_build/chipasm_detailed_route_attempt.tcl`
 - this report.
+
+---
+
+# 2026-12-26 update — offgrid fix + detailed route + PDN attempt
+
+## 8. Offgrid root cause and fix
+
+The earlier `DRT-0416 Term OUT offgrid pin shape` was **not** a pad-LEF
+coordinate problem.  The pad LEF pin/OBS coordinates are already on the
+5 nm manufacturing grid.  The real cause was that the floorplan draft DEF
+placed the ring cells at **micron-scaled coordinates** (e.g. `( 0 1584 )`
+instead of `( 0 1584000 )`), so the absolute pin coordinates ended up off the
+manufacturing grid by a few nm.
+
+Fix: the floorplan DEF is now generated from the ring metadata with all
+placement origins snapped to the 5 nm grid
+(`flow/ihp130_chiptop_build/emit_chip_floorplan.py`).  After the fix the
+detailed router no longer reports offgrid pin shapes:
+
+```
+[INFO DRT-0199]   Number of violations = 0.
+```
+
+## 9. Detailed route and DRC
+
+`flow/ihp130_chiptop_build/chipasm_detailed_route.tcl` now completes:
+
+- global route 51 nets, 0 overflow;
+- detailed route **0 violations**
+  (`[INFO DRT-0199]   Number of violations = 0.`);
+- `chipasm_drc.rpt` is **empty (0 DRC errors)**;
+- routed DEF/ODB archived:
+  `results/ihp130/chipasm-20261226/chipasm_detailed_route.def` / `.odb`.
+
+Antenna check (`check_antennas`) finds **1 net / 1 pin violation** on
+`dqs_tap_value[6]` (Metal3 / Metal4 cumulative area ratio).  This is a
+structural-pass antenna result, not a signoff; a later batch should add a
+diode or re-route the net.
+
+## 10. PDN stitching (partial)
+
+`flow/ihp130_chiptop_build/chipasm_pdn.tcl` generates a PDN that stitches the
+**core `vdd` / `vss` rails to the pad-cell `VDD` / `VSS` pins**:
+
+- `define_pdn_grid -name chip_grid -voltage_domain CORE -pins {TopMetal1 TopMetal2}`
+- TopMetal1 / TopMetal2 stripes for `vdd` / `vss`
+- `add_pdn_ring ... -connect_to_pad_layers Metal5 -nets {vdd vss}`
+
+Result: `chipasm_pdn.def` / `.odb` show `vdd` / `vss` connected to the core
+`VPWR` / `VGND` pins and to the pad-cell `VDD` / `VSS` pins
+(see `chipasm_pdn.def` lines ~1002-1023).
+
+**Not done**: the `VDDIO` / `VSSIO` rails are still **not geometrically
+stitched**; they exist only as netlist nets without PDN geometry.  OpenROAD's
+`pdngen` does not currently let us define a second voltage domain for
+`vddio`/`vssio` in this assembly, so they are left for a later batch.
+
+## 11. IR / EM
+
+`analyze_power_grid` was attempted on the partial PDN.  It fails with
+`PSM-0069 Check connectivity failed on vdd` because the `VDDIO` / `VSSIO`
+rails and some pad power pins are not yet connected by PDN geometry.  So
+**no IR/EM numbers are reported**.  This is the next batch after the
+`VDDIO`/`VSSIO` stitching is done.
+
+## 12. Updated archive
+
+- `results/ihp130/chipasm-20261226/`
+  - `chipasm_detailed_route.def` / `.odb`
+  - `chipasm_detailed_route.log`
+  - `chipasm_drc.rpt` (empty = 0 DRC)
+  - `chipasm_antenna.rpt`
+  - `chipasm_pdn.def` / `.odb` / `.log`
+  - `chipasm_global_route.def` / `.odb` / `.log`
+  - `sta-0.069/`
+  - `README.md`, `SHA256SUMS`
+
+Tracked changes in this update:
+
+- `flow/ihp130_chiptop_build/emit_chip_floorplan.py` (new floorplan DEF
+  generator with 5 nm grid snapping)
+- `flow/ihp130_chiptop_build/chiptop_floorplan_draft.def` (regenerated)
+- `flow/ihp130_chiptop_build/chipasm_detailed_route.tcl` (new)
+- `flow/ihp130_chiptop_build/chipasm_pdn.tcl` (new)
+- this report.
